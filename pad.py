@@ -7,6 +7,7 @@ import vgamepad as vg
 
 SENS_X, SENS_Y = 0.035, 0.035
 MIN_TILT = 0.20
+GAME_EXE = "cemu.exe"
 
 B = vg.XUSB_BUTTON
 BUTTONS = {
@@ -28,12 +29,32 @@ BUTTONS = {
 ZL_KEY, ZR_KEY = 0x02, ord("F")
 
 user32 = ctypes.WinDLL("user32")
+kernel32 = ctypes.WinDLL("kernel32")
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [
+    wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
 def down(key):
     return bool(user32.GetAsyncKeyState(key) & 0x8000)
+
+
+def game_window():
+    hwnd = user32.GetForegroundWindow()
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = kernel32.OpenProcess(0x1000, False, pid.value)
+    if not handle:
+        return None
+    buf = ctypes.create_unicode_buffer(520)
+    size = wintypes.DWORD(520)
+    ok = kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size))
+    kernel32.CloseHandle(handle)
+    return hwnd if ok and buf.value.lower().endswith("\\" + GAME_EXE) else None
 
 
 def tilt(delta, sens):
@@ -73,10 +94,23 @@ def bind(pad):
 
 
 def play(pad):
-    print("Ctrl+C to quit.")
-    capturing = False
-    while True:
-        hwnd = user32.GetForegroundWindow()
+    print("F8 = on/off, F10 = quit. Starts OFF.")
+    enabled = was_f8 = capturing = False
+    while not down(0x79):
+        f8 = down(0x77)
+        if f8 and not was_f8:
+            enabled = not enabled
+            print("ON" if enabled else "OFF")
+        was_f8 = f8
+
+        hwnd = game_window() if enabled else None
+        if not hwnd:
+            if capturing:
+                release(pad)
+                capturing = False
+            time.sleep(0.02)
+            continue
+
         rect = wintypes.RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(rect))
         cx, cy = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
