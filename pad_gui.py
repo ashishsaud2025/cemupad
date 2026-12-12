@@ -2,11 +2,13 @@ import atexit
 import ctypes
 import json
 import sys
+import time
 import tkinter as tk
 from ctypes import wintypes
 from pathlib import Path
 
 import vgamepad as vg
+from pynput import mouse
 
 HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
 PROFILE = HERE / "keyboard.json"
@@ -119,6 +121,8 @@ class App:
             pass
         self.enabled = self.capturing = self.was_f8 = self.armed = self.sending = False
         self.waiting = None
+        self.notches, self.menu = 0, None
+        mouse.Listener(on_scroll=self.on_scroll).start()
 
         root.title("Cemu Keyboard Controller")
         root.resizable(False, False)
@@ -154,6 +158,34 @@ class App:
         self.refresh()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.tick()
+
+    def on_scroll(self, x, y, dx, dy):
+        if self.capturing and dy:
+            step = -1 if dy > 0 else 1
+            self.notches = max(-20, min(20, self.notches + step))
+
+    def wheel(self, held):
+        now = time.monotonic()
+        if self.menu is None:
+            if not self.notches:
+                return None
+            shields = "d3" in held
+            self.menu = (B.XUSB_GAMEPAD_DPAD_LEFT if shields
+                         else B.XUSB_GAMEPAD_DPAD_RIGHT)
+            self.next_step = now + 0.3
+            self.pulse_end = 0
+            self.close_at = now + 0.9
+        if self.notches and now >= self.next_step:
+            self.direction = 1 if self.notches > 0 else -1
+            self.notches -= self.direction
+            self.pulse_end = now + 0.08
+            self.next_step = now + 0.16
+            self.close_at = now + 0.6
+        if not self.notches and now > self.close_at:
+            self.menu = None
+            return None
+        self.pad.press_button(button=self.menu)
+        return self.direction if now < self.pulse_end else 0
 
     def refresh(self):
         for name, button in self.buttons.items():
@@ -202,6 +234,7 @@ class App:
     def release(self):
         self.pad.reset()
         self.pad.update()
+        self.notches, self.menu = 0, None
         if self.capturing:
             show_cursor()
             self.capturing = False
@@ -277,8 +310,12 @@ class App:
         scale = 0.707 if x and y else 1.0
         self.pad.left_joystick_float(x * scale, y * scale)
 
-        self.pad.right_joystick_float(tilt(dx, self.sens.get() / 1000),
-                                      tilt(-dy, self.sens.get() / 1000))
+        flick = self.wheel(held)
+        if flick is None:
+            self.pad.right_joystick_float(tilt(dx, self.sens.get() / 1000),
+                                          tilt(-dy, self.sens.get() / 1000))
+        else:
+            self.pad.right_joystick_float(float(flick), 0.0)
         self.pad.update()
 
     def close(self):
