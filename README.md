@@ -7,17 +7,22 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 | File | Purpose |
 |---|---|
 | `pad_gui.py` | Main app: settings window, key rebinding, camera, weapon wheel scrolling |
+| `modbridge.py` | Loads the mouse camera mod into Cemu and talks to it |
 | `pad.py` | Older console-only version with fixed keys (optional) |
 | `requirements.txt` | Python packages |
+| `build_mod.bat` | Builds the mod DLL from `third_party` |
+| `third_party/` | Source of the mouse camera mod, with its own licence |
+| `tools/` | Scripts used to search Cemu's memory for the camera |
 | `keyboard.json` | Your saved keys and settings. Created on first run, not in the repo |
-| `mousecam/` | Optional mouse camera mod. Not in the repo, see below |
+| `mousecam/` | Where `botw-mousecam-rewrite.dll` goes. Not in the repo |
 
 ## Requirements
 
 - Windows 10 or 11
 - Python 3.9 or newer with Tcl/Tk (the python.org installer includes it)
-- Cemu
+- Cemu (2.6 or Cemu Experimental if you use the mouse camera mod)
 - The ViGEmBus driver (installed with `vgamepad`)
+- Visual Studio 2022, only if you build the mod DLL yourself
 
 ## Install
 
@@ -77,15 +82,27 @@ Scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first 
 
 ## Mouse camera mod (optional)
 
-Without the mod, the mouse is recentered every frame and turned into right stick movement. With it, the mod reads the mouse itself, which gives a smoother camera and mouse control of Magnesis.
+Without the mod, the mouse is recentered every frame and turned into right stick movement. With it, the game camera is moved directly, which is smoother and lets the mouse steer Magnesis.
 
-The mod is someone else's compiled work, so it is not included here. Download BOTW Mousecam Rewrite from its official Nexus Mods page only, and scan it on VirusTotal first. It runs as administrator and injects into Cemu.
+The mod is BOTW Mousecam Rewrite. Its source is in `third_party/botw-mousecam`. `pad_gui.py` does the job of the mod's own companion app: it loads the DLL into Cemu, sends it your settings and shows what it found. The companion exe is not used.
 
-1. Put `mousecam-companion.exe`, `botw-mousecam-rewrite.dll` and `mousecam_config.json` in a `mousecam` folder next to `pad_gui.py`.
-2. In the app, tick **Use the mod for the camera** and adjust the sliders.
-3. Click **Save settings and open mod** and approve the Windows administrator prompt.
-4. In the mod window click **Inject**, then press **F2** in game to toggle the mod camera.
-5. After changing mod settings, save and inject again.
+You need `botw-mousecam-rewrite.dll` in the `mousecam` folder. Either:
+
+- build it: install Visual Studio 2022 with the C++ desktop workload, open the **x64 Native Tools Command Prompt for VS 2022** in this folder and run `build_mod.bat`, or
+- download it from the mod's Nexus Mods page and scan it on VirusTotal first. Building is safer, because the DLL has to match the source in `third_party`.
+
+To use it:
+
+1. Start `pad_gui.py`, start Cemu and load your save.
+2. Click **Inject** in the mod panel, or tick **Inject when Cemu starts**.
+3. Wait for `Camera: found`. Then open and close the inventory a few times until `Menus: found`. Without it, loading a new area breaks the camera and you have to eject and inject again.
+4. Press **F2** in game to switch the mouse camera on or off. While it is off, or the mod isn't loaded, the normal mouse camera is used.
+
+Settings apply straight away. **Rescan** makes the mod search for the camera again, and **Eject** (or closing the app) removes it from Cemu.
+
+If Cemu runs as administrator, injecting says access denied. Use **Restart as administrator** then. It is not needed otherwise.
+
+The mouse does not move through menus. Use W A S D and the wheel there.
 
 ## Old console version
 
@@ -102,8 +119,14 @@ Keys and sensitivity are set at the top of `pad.py`.
 - **Cemu doesn't see the controller:** check ViGEmBus is installed and the Cemu input API matches.
 - **Cursor stays hidden after a crash:** start `pad_gui.py` again and close it normally, or sign out and back in.
 - **Settings not saving:** make sure the folder is writable.
+- **Inject says the DLL was not found:** it must be at `mousecam\botw-mousecam-rewrite.dll`.
+- **Mod loaded but `Camera` stays on searching:** the scan needs the game running in the open world. Click **Rescan**. Check **Cemu Experimental build** matches the Cemu you use.
 
 ## Limitations
 
 - Motion controls (some shrines) are not supported.
 - Windows only.
+
+## Licence
+
+CemuPad is under the MIT licence, see `LICENSE`. The mouse camera mod in `third_party/botw-mousecam` is separate work under its own MIT licence, see `third_party/README.md`.
