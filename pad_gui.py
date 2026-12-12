@@ -1,6 +1,7 @@
 import atexit
 import ctypes
 import json
+import math
 import sys
 import time
 import tkinter as tk
@@ -101,13 +102,6 @@ def game_window():
     return hwnd if ok and path.value.lower().endswith("\\cemu.exe") else None
 
 
-def tilt(delta, sens):
-    if delta == 0:
-        return 0.0
-    size = min(1.0, MIN_TILT + abs(delta) * sens)
-    return size if delta > 0 else -size
-
-
 class App:
     def __init__(self, root):
         self.root = root
@@ -123,6 +117,7 @@ class App:
         self.enabled = self.capturing = self.was_f8 = self.armed = self.sending = False
         self.waiting = None
         self.notches, self.menu = 0, None
+        self.vx = self.vy = self.last_time = 0.0
         mouse.Listener(on_scroll=self.on_scroll).start()
 
         root.title("Cemu Keyboard Controller")
@@ -159,6 +154,28 @@ class App:
         self.refresh()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.tick()
+
+    def camera(self, dx, dy):
+        now = time.monotonic()
+        dt = min(0.05, max(0.001, now - self.last_time))
+        self.last_time = now
+        if dx * self.vx + dy * self.vy < 0:
+            self.vx = self.vy = 0.0
+        gain = self.sens.get() / 10000
+        self.vx += dx * gain
+        self.vy += dy * gain
+        left = math.hypot(self.vx, self.vy)
+        if left < 0.005:
+            self.vx = self.vy = 0.0
+            return 0.0, 0.0
+        if left > 0.4:
+            self.vx, self.vy = self.vx * 0.4 / left, self.vy * 0.4 / left
+            left = 0.4
+        size = MIN_TILT + (1 - MIN_TILT) * min(1.0, left / 0.04)
+        x, y = self.vx / left * size, self.vy / left * size
+        keep = max(0.0, left - dt) / left
+        self.vx, self.vy = self.vx * keep, self.vy * keep
+        return x, y
 
     def on_scroll(self, x, y, dx, dy):
         if self.capturing and dy:
@@ -236,6 +253,7 @@ class App:
         self.pad.reset()
         self.pad.update()
         self.notches, self.menu = 0, None
+        self.vx = self.vy = 0.0
         if self.capturing:
             show_cursor()
             self.capturing = False
@@ -313,8 +331,7 @@ class App:
 
         flick = self.wheel(held)
         if flick is None:
-            self.pad.right_joystick_float(tilt(dx, self.sens.get() / 1000),
-                                          tilt(-dy, self.sens.get() / 1000))
+            self.pad.right_joystick_float(*self.camera(dx, -dy))
         else:
             self.pad.right_joystick_float(float(flick), 0.0)
         self.pad.update()
