@@ -14,6 +14,17 @@ from pynput import mouse
 HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
 PROFILE = HERE / "keyboard.json"
 F8, ESC = 0x77, 0x1B
+MOD_EXE = HERE / "mousecam" / "mousecam-companion.exe"
+MOD_CONFIG = HERE / "mousecam" / "mousecam_config.json"
+MOD_SETTINGS = {
+    "sensitivity_x": ("Horizontal sensitivity", 1.0, 5.0),
+    "sensitivity_y": ("Vertical sensitivity", 1.0, 5.0),
+    "use_independent_sens": ("Separate vertical sensitivity", False, None),
+    "full_orbit_camera": ("Full orbit camera", True, None),
+    "magnesis_enabled": ("Mouse controls Magnesis", True, None),
+    "magnesis_sensitivity": ("Magnesis sensitivity", 1.0, 2.0),
+    "magnesis_pull_sensitivity": ("Magnesis pull sensitivity", 1.0, 2.0),
+}
 MIN_TILT = 0.20
 
 B = vg.XUSB_BUTTON
@@ -107,15 +118,17 @@ class App:
         self.root = root
         self.pad = vg.VX360Gamepad()
         self.keys = {name: a[2] for name, a in ACTIONS.items()}
-        sens = 35
+        sens, use_mod = 35, MOD_EXE.exists()
         try:
             saved = json.loads(PROFILE.read_text())
             self.keys.update({k: int(v) for k, v in saved["keys"].items() if k in ACTIONS})
             sens = int(saved["sens"])
+            use_mod = bool(saved.get("mod", use_mod))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
         self.enabled = self.capturing = self.was_f8 = self.armed = self.sending = False
         self.waiting = None
+        self.use_mod = tk.BooleanVar(value=use_mod)
         self.notches, self.menu = 0, None
         self.vx = self.vy = self.last_time = 0.0
         mouse.Listener(on_scroll=self.on_scroll).start()
@@ -151,7 +164,10 @@ class App:
         tk.Button(root, text="Send", width=10, command=self.send).grid(row=14, column=2)
         tk.Button(root, text="Reset keys", command=self.reset_keys).grid(row=14, column=3, pady=8)
 
+        self.build_mod_panel()
         self.refresh()
+        if use_mod and MOD_EXE.exists():
+            root.after(500, self.start_mod)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.tick()
 
@@ -205,6 +221,56 @@ class App:
         self.pad.press_button(button=self.menu)
         return self.direction if now < self.pulse_end else 0
 
+    def read_mod_config(self):
+        try:
+            data = json.loads(MOD_CONFIG.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def build_mod_panel(self):
+        panel = tk.LabelFrame(self.root, text="Mouse camera mod", padx=8, pady=8)
+        panel.grid(row=0, column=4, rowspan=15, sticky="n", padx=8, pady=8)
+        tk.Checkbutton(panel, text="Use the mod for the camera", variable=self.use_mod,
+                       command=self.mod_toggled).pack(anchor="w")
+        config = self.read_mod_config()
+        self.mod_vars = {}
+        for name, (label, default, top) in MOD_SETTINGS.items():
+            value = config.get(name, default)
+            if top is None:
+                var = tk.BooleanVar(value=bool(value))
+                tk.Checkbutton(panel, text=label, variable=var).pack(anchor="w")
+            else:
+                var = tk.DoubleVar(value=value)
+                tk.Scale(panel, label=label, variable=var, from_=0.05,
+                         to=max(top, var.get()), resolution=0.05,
+                         orient="horizontal", length=220).pack(anchor="w")
+            self.mod_vars[name] = var
+        tk.Button(panel, text="Save settings and open mod", command=self.start_mod).pack(pady=8)
+        self.mod_note = tk.Label(panel, wraplength=220, justify="left",
+                                 text="In the mod window click Inject, then press F2 "
+                                      "in game. After changing settings, re-inject.")
+        self.mod_note.pack()
+
+    def mod_toggled(self):
+        self.release()
+        self.save()
+
+    def start_mod(self):
+        if not MOD_EXE.exists():
+            self.mod_note.config(text=f"Not found: {MOD_EXE}")
+            return
+        config = self.read_mod_config()
+        config.update({n: v.get() for n, v in self.mod_vars.items()})
+        config["scroll_helper"] = False
+        try:
+            MOD_CONFIG.write_text(json.dumps(config, indent=2))
+        except OSError:
+            self.mod_note.config(text="Could not save the mod settings.")
+            return
+        ctypes.windll.shell32.ShellExecuteW(
+            None, "runas", str(MOD_EXE), None, str(MOD_EXE.parent), 1)
+
     def refresh(self):
         for name, button in self.buttons.items():
             button.config(text=key_name(self.keys[name]))
@@ -214,7 +280,8 @@ class App:
 
     def save(self):
         try:
-            PROFILE.write_text(json.dumps({"keys": self.keys, "sens": self.sens.get()}))
+            PROFILE.write_text(json.dumps({"keys": self.keys, "sens": self.sens.get(),
+                                          "mod": self.use_mod.get()}))
         except OSError:
             self.root.title("Could not save keyboard.json")
 
@@ -314,10 +381,13 @@ class App:
         point = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(point))
         dx, dy = (point.x - cx, point.y - cy) if self.capturing else (0, 0)
+        mod = self.use_mod.get()
         if not self.capturing:
-            hide_cursor()
+            if not mod:
+                hide_cursor()
             self.capturing = True
-        user32.SetCursorPos(cx, cy)
+        if not mod:
+            user32.SetCursorPos(cx, cy)
 
         held = {name for name, key in self.keys.items() if down(key)}
         self.pad.reset()
@@ -330,7 +400,9 @@ class App:
         self.pad.left_joystick_float(x * scale, y * scale)
 
         flick = self.wheel(held)
-        if flick is None:
+        if flick is None and mod:
+            self.pad.right_joystick_float(0.0, 0.0)
+        elif flick is None:
             self.pad.right_joystick_float(*self.camera(dx, -dy))
         else:
             self.pad.right_joystick_float(float(flick), 0.0)
