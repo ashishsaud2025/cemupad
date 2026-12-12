@@ -1,8 +1,12 @@
 import ctypes
 import sys
 import time
+from ctypes import wintypes
 
 import vgamepad as vg
+
+SENS_X, SENS_Y = 0.035, 0.035
+MIN_TILT = 0.20
 
 B = vg.XUSB_BUTTON
 BUTTONS = {
@@ -24,10 +28,19 @@ BUTTONS = {
 ZL_KEY, ZR_KEY = 0x02, ord("F")
 
 user32 = ctypes.WinDLL("user32")
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 
 
 def down(key):
     return bool(user32.GetAsyncKeyState(key) & 0x8000)
+
+
+def tilt(delta, sens):
+    if delta == 0:
+        return 0.0
+    size = min(1.0, MIN_TILT + abs(delta) * sens)
+    return size if delta > 0 else -size
 
 
 def release(pad):
@@ -61,7 +74,18 @@ def bind(pad):
 
 def play(pad):
     print("Ctrl+C to quit.")
+    capturing = False
     while True:
+        hwnd = user32.GetForegroundWindow()
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        cx, cy = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+        point = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(point))
+        dx, dy = (point.x - cx, point.y - cy) if capturing else (0, 0)
+        user32.SetCursorPos(cx, cy)
+        capturing = True
+
         pad.reset()
         for out, keys in BUTTONS.values():
             if any(down(k) for k in keys):
@@ -73,11 +97,13 @@ def play(pad):
         y = down(ord("W")) - down(ord("S"))
         scale = 0.707 if x and y else 1.0
         pad.left_joystick_float(x * scale, y * scale)
+        pad.right_joystick_float(tilt(dx, SENS_X), tilt(-dy, SENS_Y))
         pad.update()
         time.sleep(1 / 60)
 
 
 def main():
+    user32.SetProcessDPIAware()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     pad = vg.VX360Gamepad()
     try:
