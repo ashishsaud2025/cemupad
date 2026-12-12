@@ -1,24 +1,33 @@
+import ctypes
+import sys
 import time
 
 import vgamepad as vg
 
 B = vg.XUSB_BUTTON
 BUTTONS = {
-    "A (interact)": B.XUSB_GAMEPAD_B,
-    "B (sprint)": B.XUSB_GAMEPAD_A,
-    "X (jump)": B.XUSB_GAMEPAD_Y,
-    "Y (attack)": B.XUSB_GAMEPAD_X,
-    "L (rune)": B.XUSB_GAMEPAD_LEFT_SHOULDER,
-    "R (throw)": B.XUSB_GAMEPAD_RIGHT_SHOULDER,
-    "+ (inventory)": B.XUSB_GAMEPAD_START,
-    "- (map)": B.XUSB_GAMEPAD_BACK,
-    "Left stick click (crouch)": B.XUSB_GAMEPAD_LEFT_THUMB,
-    "Right stick click (scope)": B.XUSB_GAMEPAD_RIGHT_THUMB,
-    "D-pad up": B.XUSB_GAMEPAD_DPAD_UP,
-    "D-pad down": B.XUSB_GAMEPAD_DPAD_DOWN,
-    "D-pad left": B.XUSB_GAMEPAD_DPAD_LEFT,
-    "D-pad right": B.XUSB_GAMEPAD_DPAD_RIGHT,
+    "A (interact)":   (B.XUSB_GAMEPAD_B, [ord("E")]),
+    "B (sprint)":     (B.XUSB_GAMEPAD_A, [0x10]),
+    "X (jump)":       (B.XUSB_GAMEPAD_Y, [0x20]),
+    "Y (attack)":     (B.XUSB_GAMEPAD_X, [0x01]),
+    "L (rune)":       (B.XUSB_GAMEPAD_LEFT_SHOULDER, [ord("Q")]),
+    "R (throw)":      (B.XUSB_GAMEPAD_RIGHT_SHOULDER, [ord("R")]),
+    "+ (inventory)":  (B.XUSB_GAMEPAD_START, [0x09]),
+    "- (map)":        (B.XUSB_GAMEPAD_BACK, [ord("M")]),
+    "Left stick click (crouch)": (B.XUSB_GAMEPAD_LEFT_THUMB, [ord("C")]),
+    "Right stick click (scope)": (B.XUSB_GAMEPAD_RIGHT_THUMB, [0x04]),
+    "D-pad up":       (B.XUSB_GAMEPAD_DPAD_UP, [ord("1")]),
+    "D-pad down":     (B.XUSB_GAMEPAD_DPAD_DOWN, [ord("2")]),
+    "D-pad left":     (B.XUSB_GAMEPAD_DPAD_LEFT, [ord("3")]),
+    "D-pad right":    (B.XUSB_GAMEPAD_DPAD_RIGHT, [ord("4")]),
 }
+ZL_KEY, ZR_KEY = 0x02, ord("F")
+
+user32 = ctypes.WinDLL("user32")
+
+
+def down(key):
+    return bool(user32.GetAsyncKeyState(key) & 0x8000)
 
 
 def release(pad):
@@ -28,7 +37,7 @@ def release(pad):
 
 def bind(pad):
     steps = [(name, lambda o=out: pad.press_button(button=o))
-             for name, out in BUTTONS.items()]
+             for name, (out, _) in BUTTONS.items()]
     steps += [
         ("ZL", lambda: pad.left_trigger_float(1.0)),
         ("ZR", lambda: pad.right_trigger_float(1.0)),
@@ -50,10 +59,32 @@ def bind(pad):
         print("sent")
 
 
+def play(pad):
+    print("Ctrl+C to quit.")
+    while True:
+        pad.reset()
+        for out, keys in BUTTONS.values():
+            if any(down(k) for k in keys):
+                pad.press_button(button=out)
+        pad.left_trigger_float(1.0 if down(ZL_KEY) else 0.0)
+        pad.right_trigger_float(1.0 if down(ZR_KEY) else 0.0)
+
+        x = down(ord("D")) - down(ord("A"))
+        y = down(ord("W")) - down(ord("S"))
+        scale = 0.707 if x and y else 1.0
+        pad.left_joystick_float(x * scale, y * scale)
+        pad.update()
+        time.sleep(1 / 60)
+
+
 def main():
+    ctypes.WinDLL("winmm").timeBeginPeriod(1)
     pad = vg.VX360Gamepad()
     try:
-        bind(pad)
+        if sys.argv[1:] == ["bind"]:
+            bind(pad)
+        else:
+            play(pad)
     finally:
         release(pad)
 
