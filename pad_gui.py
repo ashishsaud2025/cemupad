@@ -1,0 +1,274 @@
+import ctypes
+import json
+import sys
+import tkinter as tk
+from ctypes import wintypes
+from pathlib import Path
+
+import vgamepad as vg
+
+HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
+PROFILE = HERE / "keyboard.json"
+F8, ESC = 0x77, 0x1B
+MIN_TILT = 0.20
+
+B = vg.XUSB_BUTTON
+ACTIONS = {
+    "up": ("Move forward", None, ord("W")),
+    "down": ("Move back", None, ord("S")),
+    "left": ("Move left", None, ord("A")),
+    "right": ("Move right", None, ord("D")),
+    "a": ("Interact (A)", B.XUSB_GAMEPAD_B, ord("E")),
+    "b": ("Sprint / cancel (B)", B.XUSB_GAMEPAD_A, 0x10),
+    "x": ("Jump (X)", B.XUSB_GAMEPAD_Y, 0x20),
+    "y": ("Attack (Y)", B.XUSB_GAMEPAD_X, 0x01),
+    "zl": ("ZL (lock-on / shield)", "zl", 0x02),
+    "zr": ("ZR (bow)", "zr", ord("F")),
+    "l": ("Use rune (L)", B.XUSB_GAMEPAD_LEFT_SHOULDER, ord("Q")),
+    "r": ("Throw weapon (R)", B.XUSB_GAMEPAD_RIGHT_SHOULDER, ord("R")),
+    "plus": ("Inventory (+)", B.XUSB_GAMEPAD_START, 0x09),
+    "minus": ("Map (-)", B.XUSB_GAMEPAD_BACK, ord("M")),
+    "ls": ("Crouch (left stick click)", B.XUSB_GAMEPAD_LEFT_THUMB, ord("C")),
+    "rs": ("Scope (right stick click)", B.XUSB_GAMEPAD_RIGHT_THUMB, 0x04),
+    "d1": ("D-pad up", B.XUSB_GAMEPAD_DPAD_UP, ord("1")),
+    "d2": ("D-pad down", B.XUSB_GAMEPAD_DPAD_DOWN, ord("2")),
+    "d3": ("D-pad left", B.XUSB_GAMEPAD_DPAD_LEFT, ord("3")),
+    "d4": ("D-pad right", B.XUSB_GAMEPAD_DPAD_RIGHT, ord("4")),
+}
+NAMES = {0: "(none)", 1: "Left click", 2: "Right click", 4: "Middle click",
+         5: "Mouse 4", 6: "Mouse 5", 8: "Backspace", 9: "Tab", 13: "Enter",
+         16: "Shift", 17: "Ctrl", 18: "Alt", 20: "Caps Lock", 32: "Space",
+         37: "Left arrow", 38: "Up arrow", 39: "Right arrow", 40: "Down arrow"}
+
+user32 = ctypes.WinDLL("user32")
+kernel32 = ctypes.WinDLL("kernel32")
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [
+    wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+
+def down(key):
+    return key != 0 and bool(user32.GetAsyncKeyState(key) & 0x8000)
+
+
+def key_name(key):
+    if key in NAMES:
+        return NAMES[key]
+    if 48 <= key <= 90:
+        return chr(key)
+    return f"Key {key}"
+
+
+def game_window():
+    hwnd = user32.GetForegroundWindow()
+    title = ctypes.create_unicode_buffer(300)
+    user32.GetWindowTextW(hwnd, title, 300)
+    if "TitleId" not in title.value:
+        return None
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = kernel32.OpenProcess(0x1000, False, pid.value)
+    if not handle:
+        return None
+    path = ctypes.create_unicode_buffer(520)
+    size = wintypes.DWORD(520)
+    ok = kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
+    kernel32.CloseHandle(handle)
+    return hwnd if ok and path.value.lower().endswith("\\cemu.exe") else None
+
+
+def tilt(delta, sens):
+    if delta == 0:
+        return 0.0
+    size = min(1.0, MIN_TILT + abs(delta) * sens)
+    return size if delta > 0 else -size
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        self.pad = vg.VX360Gamepad()
+        self.keys = {name: a[2] for name, a in ACTIONS.items()}
+        sens = 35
+        try:
+            saved = json.loads(PROFILE.read_text())
+            self.keys.update({k: int(v) for k, v in saved["keys"].items() if k in ACTIONS})
+            sens = int(saved["sens"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        self.enabled = self.capturing = self.was_f8 = self.armed = self.sending = False
+        self.waiting = None
+
+        root.title("Cemu Keyboard Controller")
+        root.resizable(False, False)
+        self.status = tk.Button(root, width=40, command=self.toggle)
+        self.status.grid(row=0, column=0, columnspan=4, pady=8)
+
+        self.buttons = {}
+        for i, (name, action) in enumerate(ACTIONS.items()):
+            row, col = i % 11 + 1, (i // 11) * 2
+            tk.Label(root, text=action[0]).grid(row=row, column=col, sticky="w", padx=8)
+            button = tk.Button(root, width=14, command=lambda n=name: self.change(n))
+            button.grid(row=row, column=col + 1, padx=8, pady=1)
+            self.buttons[name] = button
+
+        tk.Label(root, text="Camera speed").grid(row=12, column=0, sticky="w", padx=8)
+        self.sens = tk.Scale(root, from_=5, to=100, orient="horizontal", length=300,
+                             command=lambda _: self.save())
+        self.sens.set(sens)
+        self.sens.grid(row=12, column=1, columnspan=3)
+
+        tk.Label(root, text="Setting up Cemu: pick an input, press Send,\n"
+                            "then click its box in Cemu within 4 seconds.").grid(
+            row=13, column=0, columnspan=4, pady=(10, 2))
+        self.bindable = {a[0]: n for n, a in ACTIONS.items() if a[1] is not None}
+        for side in ("Left", "Right"):
+            for way in ("up", "down", "left", "right"):
+                self.bindable[f"{side} stick {way}"] = (side, way)
+        self.choice = tk.StringVar(value=next(iter(self.bindable)))
+        tk.OptionMenu(root, self.choice, *self.bindable).grid(row=14, column=0, columnspan=2)
+        tk.Button(root, text="Send", width=10, command=self.send).grid(row=14, column=2)
+        tk.Button(root, text="Reset keys", command=self.reset_keys).grid(row=14, column=3, pady=8)
+
+        self.refresh()
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.tick()
+
+    def refresh(self):
+        for name, button in self.buttons.items():
+            button.config(text=key_name(self.keys[name]))
+        self.status.config(text="ON  (F8 to turn off)" if self.enabled
+                           else "OFF  (F8 to turn on)",
+                           bg="#8fd18f" if self.enabled else "#e0e0e0")
+
+    def save(self):
+        try:
+            PROFILE.write_text(json.dumps({"keys": self.keys, "sens": self.sens.get()}))
+        except OSError:
+            self.root.title("Could not save keyboard.json")
+
+    def toggle(self):
+        self.enabled = not self.enabled
+        self.refresh()
+
+    def change(self, name):
+        self.refresh()
+        self.waiting, self.armed = name, False
+        self.buttons[name].config(text="Press a key...")
+
+    def reset_keys(self):
+        self.keys = {name: a[2] for name, a in ACTIONS.items()}
+        self.save()
+        self.refresh()
+
+    def listen(self):
+        pressed = [k for k in range(1, 256) if down(k)]
+        if not self.armed:
+            self.armed = not pressed
+            return
+        if not pressed:
+            return
+        key = min(pressed)
+        if key != ESC and key != F8:
+            for other in self.keys:
+                if self.keys[other] == key:
+                    self.keys[other] = 0
+            self.keys[self.waiting] = key
+            self.save()
+        self.waiting = None
+        self.refresh()
+
+    def release(self):
+        self.pad.reset()
+        self.pad.update()
+        self.capturing = False
+
+    def send(self):
+        if self.sending:
+            return
+        self.sending, self.enabled = True, False
+        self.release()
+        self.refresh()
+        target = self.bindable[self.choice.get()]
+
+        def press():
+            if isinstance(target, tuple):
+                side, way = target
+                x, y = {"up": (0, 1), "down": (0, -1),
+                        "left": (-1, 0), "right": (1, 0)}[way]
+                stick = (self.pad.left_joystick_float if side == "Left"
+                         else self.pad.right_joystick_float)
+                stick(x, y)
+            else:
+                self.output(ACTIONS[target][1])
+            self.pad.update()
+            self.root.after(500, done)
+
+        def done():
+            self.release()
+            self.sending = False
+
+        self.root.after(4000, press)
+
+    def output(self, out):
+        if out == "zl":
+            self.pad.left_trigger_float(1.0)
+        elif out == "zr":
+            self.pad.right_trigger_float(1.0)
+        else:
+            self.pad.press_button(button=out)
+
+    def tick(self):
+        f8 = down(F8)
+        if f8 and not self.was_f8 and not self.sending:
+            self.toggle()
+        self.was_f8 = f8
+        if self.waiting:
+            self.listen()
+        hwnd = game_window() if self.enabled and not self.waiting else None
+        if hwnd:
+            self.play(hwnd)
+        elif self.capturing:
+            self.release()
+        self.root.after(15, self.tick)
+
+    def play(self, hwnd):
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        cx, cy = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+        point = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(point))
+        dx, dy = (point.x - cx, point.y - cy) if self.capturing else (0, 0)
+        user32.SetCursorPos(cx, cy)
+        self.capturing = True
+
+        held = {name for name, key in self.keys.items() if down(key)}
+        self.pad.reset()
+        for name in held:
+            if ACTIONS[name][1] is not None:
+                self.output(ACTIONS[name][1])
+        x = ("right" in held) - ("left" in held)
+        y = ("up" in held) - ("down" in held)
+        scale = 0.707 if x and y else 1.0
+        self.pad.left_joystick_float(x * scale, y * scale)
+
+        self.pad.right_joystick_float(tilt(dx, self.sens.get() / 1000),
+                                      tilt(-dy, self.sens.get() / 1000))
+        self.pad.update()
+
+    def close(self):
+        self.release()
+        self.save()
+        self.root.destroy()
+
+
+if __name__ == "__main__":
+    user32.SetProcessDPIAware()
+    ctypes.WinDLL("winmm").timeBeginPeriod(1)
+    App(tk.Tk())
+    tk.mainloop()
