@@ -203,7 +203,7 @@ class App:
         if self.menu is None:
             if not self.notches:
                 return None
-            shields = "d3" in held
+            shields = "d3" in held or "zl2" in held
             self.menu = (B.XUSB_GAMEPAD_DPAD_LEFT if shields
                          else B.XUSB_GAMEPAD_DPAD_RIGHT)
             self.next_step = now + 0.3
