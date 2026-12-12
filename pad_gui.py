@@ -1,3 +1,4 @@
+import atexit
 import ctypes
 import json
 import sys
@@ -46,6 +47,9 @@ user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.CreateCursor.restype = wintypes.HANDLE
+user32.CreateCursor.argtypes = [wintypes.HINSTANCE] + [ctypes.c_int] * 4 + [ctypes.c_void_p] * 2
+user32.SetSystemCursor.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [
     wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
@@ -62,6 +66,18 @@ def key_name(key):
     if 48 <= key <= 90:
         return chr(key)
     return f"Key {key}"
+
+
+def show_cursor():
+    user32.SystemParametersInfoW(0x57, 0, None, 0)
+
+
+def hide_cursor():
+    and_mask = (ctypes.c_ubyte * 128)(*[0xFF] * 128)
+    xor_mask = (ctypes.c_ubyte * 128)()
+    for cursor_id in (32512, 32513, 32649):
+        blank = user32.CreateCursor(None, 0, 0, 32, 32, and_mask, xor_mask)
+        user32.SetSystemCursor(blank, cursor_id)
 
 
 def game_window():
@@ -186,7 +202,9 @@ class App:
     def release(self):
         self.pad.reset()
         self.pad.update()
-        self.capturing = False
+        if self.capturing:
+            show_cursor()
+            self.capturing = False
 
     def send(self):
         if self.sending:
@@ -244,8 +262,10 @@ class App:
         point = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(point))
         dx, dy = (point.x - cx, point.y - cy) if self.capturing else (0, 0)
+        if not self.capturing:
+            hide_cursor()
+            self.capturing = True
         user32.SetCursorPos(cx, cy)
-        self.capturing = True
 
         held = {name for name, key in self.keys.items() if down(key)}
         self.pad.reset()
@@ -270,5 +290,7 @@ class App:
 if __name__ == "__main__":
     user32.SetProcessDPIAware()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
+    show_cursor()
+    atexit.register(show_cursor)
     App(tk.Tk())
     tk.mainloop()
