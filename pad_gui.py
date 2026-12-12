@@ -11,20 +11,32 @@ from pathlib import Path
 import vgamepad as vg
 from pynput import mouse
 
+import modbridge
+
 HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
 PROFILE = HERE / "keyboard.json"
 F8, ESC = 0x77, 0x1B
-MOD_EXE = HERE / "mousecam" / "mousecam-companion.exe"
-MOD_CONFIG = HERE / "mousecam" / "mousecam_config.json"
-MOD_SETTINGS = {
-    "sensitivity_x": ("Horizontal sensitivity", 1.0, 5.0),
-    "sensitivity_y": ("Vertical sensitivity", 1.0, 5.0),
-    "use_independent_sens": ("Separate vertical sensitivity", False, None),
-    "full_orbit_camera": ("Full orbit camera", True, None),
-    "magnesis_enabled": ("Mouse controls Magnesis", True, None),
-    "magnesis_sensitivity": ("Magnesis sensitivity", 1.0, 2.0),
-    "magnesis_pull_sensitivity": ("Magnesis pull sensitivity", 1.0, 2.0),
-}
+LEGACY_CONFIG = HERE / "mousecam" / "mousecam_config.json"
+SPEEDS = ["Vanilla", "Extended", "Unlimited"]
+CHECKS = [
+    ("full_orbit_camera", "Full orbit camera"),
+    ("use_independent_sens", "Separate vertical sensitivity"),
+    ("magnesis_enabled", "Mouse controls Magnesis"),
+    ("use_independent_magne_sens", "Separate vertical Magnesis sensitivity"),
+    ("cemu_experimental", "Cemu Experimental build"),
+]
+SLIDERS = [
+    ("sensitivity_x", "Camera sensitivity", 0.1, 10.0, 0.1),
+    ("sensitivity_y", "Vertical sensitivity", 0.1, 10.0, 0.1),
+    ("magnesis_sensitivity", "Magnesis sensitivity", 0.05, 2.0, 0.05),
+    ("magnesis_sensitivity_y", "Magnesis vertical sensitivity", 0.05, 2.0, 0.05),
+    ("magnesis_pull_sensitivity", "Magnesis pull sensitivity", 1.0, 10.0, 0.5),
+]
+FIRST_PERSON = [
+    ("fps_magne_eye_height", "Eye height", -2.0, 5.0, 0.05),
+    ("fps_magne_offset_forward", "Forward offset", -5.0, 5.0, 0.05),
+    ("fps_magne_offset_side", "Side offset", -5.0, 5.0, 0.05),
+]
 MIN_TILT = 0.20
 
 B = vg.XUSB_BUTTON
@@ -118,14 +130,21 @@ class App:
         self.root = root
         self.pad = vg.VX360Gamepad()
         self.keys = {name: a[2] for name, a in ACTIONS.items()}
-        sens, use_mod = 35, MOD_EXE.exists()
+        self.bridge = modbridge.Bridge(modbridge.find_dll(HERE))
+        sens, use_mod, auto = 35, self.bridge.dll is not None, False
+        saved = {}
         try:
             saved = json.loads(PROFILE.read_text())
             self.keys.update({k: int(v) for k, v in saved["keys"].items() if k in ACTIONS})
             sens = int(saved["sens"])
             use_mod = bool(saved.get("mod", use_mod))
+            auto = bool(saved.get("auto_inject", auto))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
+        self.load_mod_settings(saved)
+        self.auto_inject = tk.BooleanVar(value=auto)
+        self.seen_pid, self.auto_tried, self.poll_at = 0, False, 0.0
+        self.hidden = False
         self.enabled = self.capturing = self.was_f8 = self.armed = self.sending = False
         self.waiting = None
         self.use_mod = tk.BooleanVar(value=use_mod)
@@ -166,8 +185,6 @@ class App:
 
         self.build_mod_panel()
         self.refresh()
-        if use_mod and MOD_EXE.exists():
-            root.after(500, self.start_mod)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.tick()
 
@@ -221,55 +238,155 @@ class App:
         self.pad.press_button(button=self.menu)
         return self.direction if now < self.pulse_end else 0
 
-    def read_mod_config(self):
+    def load_mod_settings(self, saved):
+        settings = dict(modbridge.DEFAULTS)
         try:
-            data = json.loads(MOD_CONFIG.read_text())
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+            old = json.loads(LEGACY_CONFIG.read_text())
+            settings.update({k: old[k] for k in settings if k in old})
+        except (OSError, ValueError, TypeError):
+            pass
+        stored = saved.get("mod_settings")
+        if isinstance(stored, dict):
+            settings.update({k: stored[k] for k in settings if k in stored})
+        self.bridge.settings = settings
 
     def build_mod_panel(self):
         panel = tk.LabelFrame(self.root, text="Mouse camera mod", padx=8, pady=8)
         panel.grid(row=0, column=4, rowspan=15, sticky="n", padx=8, pady=8)
         tk.Checkbutton(panel, text="Use the mod for the camera", variable=self.use_mod,
                        command=self.mod_toggled).pack(anchor="w")
-        config = self.read_mod_config()
+        tk.Checkbutton(panel, text="Inject when Cemu starts", variable=self.auto_inject,
+                       command=self.save).pack(anchor="w")
+        self.mod_status = tk.Label(panel, justify="left", anchor="w", width=36, height=5)
+        self.mod_status.pack(anchor="w", pady=4)
+        row = tk.Frame(panel)
+        row.pack()
+        self.inject_button = tk.Button(row, text="Inject", width=8, command=self.inject_clicked)
+        self.inject_button.pack(side="left", padx=2)
+        tk.Button(row, text="Camera on/off", command=lambda: self.bridge.request("req_toggle")
+                  ).pack(side="left", padx=2)
+        tk.Button(row, text="Rescan", command=lambda: self.bridge.request("req_reset")
+                  ).pack(side="left", padx=2)
+        self.admin_button = tk.Button(panel, text="Restart as administrator",
+                                      command=modbridge.restart_as_admin)
+        self.admin_row = row
+
         self.mod_vars = {}
-        for name, (label, default, top) in MOD_SETTINGS.items():
-            value = config.get(name, default)
-            if top is None:
-                var = tk.BooleanVar(value=bool(value))
-                tk.Checkbutton(panel, text=label, variable=var).pack(anchor="w")
-            else:
-                var = tk.DoubleVar(value=value)
-                tk.Scale(panel, label=label, variable=var, from_=0.05,
-                         to=max(top, var.get()), resolution=0.05,
-                         orient="horizontal", length=220).pack(anchor="w")
-            self.mod_vars[name] = var
-        tk.Button(panel, text="Save settings and open mod", command=self.start_mod).pack(pady=8)
-        self.mod_note = tk.Label(panel, wraplength=220, justify="left",
-                                 text="In the mod window click Inject, then press F2 "
-                                      "in game. After changing settings, re-inject.")
-        self.mod_note.pack()
+        settings = self.bridge.settings
+        for name, label in CHECKS:
+            var = tk.BooleanVar(value=bool(settings[name]))
+            tk.Checkbutton(panel, text=label, variable=var).pack(anchor="w")
+            self.watch(name, var)
+        for name, label, low, high, step in SLIDERS:
+            self.slider(panel, name, label, low, high, step)
+
+        self.speed = tk.StringVar(value=SPEEDS[max(0, min(2, int(settings["magnesis_speed_mode"])))])
+        line = tk.Frame(panel)
+        line.pack(anchor="w", pady=2)
+        tk.Label(line, text="Magnesis speed").pack(side="left")
+        tk.OptionMenu(line, self.speed, *SPEEDS, command=self.speed_chosen).pack(side="left", padx=6)
+
+        self.first_person = tk.Frame(panel)
+        var = tk.BooleanVar(value=bool(settings["fps_magnesis"]))
+        self.first_person_check = tk.Checkbutton(panel, text="First person Magnesis", variable=var,
+                                                 command=self.show_first_person)
+        self.first_person_check.pack(anchor="w")
+        self.watch("fps_magnesis", var)
+        for name, label, low, high, step in FIRST_PERSON:
+            self.slider(self.first_person, name, label, low, high, step)
+        self.show_first_person()
+
+        self.log_box = tk.Text(panel, height=6, width=40, wrap="word", state="disabled")
+        self.log_box.pack(pady=(8, 0))
+
+    def watch(self, name, var):
+        self.mod_vars[name] = var
+        var.trace_add("write", lambda *_: self.mod_changed(name))
+
+    def slider(self, parent, name, label, low, high, step):
+        var = tk.DoubleVar(value=float(self.bridge.settings[name]))
+        tk.Scale(parent, label=label, variable=var, from_=low, to=high, resolution=step,
+                 orient="horizontal", length=240).pack(anchor="w")
+        self.watch(name, var)
+
+    def show_first_person(self):
+        if self.mod_vars["fps_magnesis"].get():
+            self.first_person.pack(anchor="w", after=self.first_person_check)
+        else:
+            self.first_person.pack_forget()
+
+    def speed_chosen(self, choice):
+        self.bridge.settings["magnesis_speed_mode"] = SPEEDS.index(choice)
+        self.bridge.push()
+        self.save()
+
+    def mod_changed(self, name):
+        try:
+            value = self.mod_vars[name].get()
+        except tk.TclError:
+            return
+        self.bridge.settings[name] = value
+        self.bridge.push()
+        if name == "cemu_experimental":
+            self.bridge.request("req_reset")
+        self.save()
 
     def mod_toggled(self):
         self.release()
         self.save()
 
-    def start_mod(self):
-        if not MOD_EXE.exists():
-            self.mod_note.config(text=f"Not found: {MOD_EXE}")
-            return
-        config = self.read_mod_config()
-        config.update({n: v.get() for n, v in self.mod_vars.items()})
-        config["scroll_helper"] = False
-        try:
-            MOD_CONFIG.write_text(json.dumps(config, indent=2))
-        except OSError:
-            self.mod_note.config(text="Could not save the mod settings.")
-            return
-        ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", str(MOD_EXE), None, str(MOD_EXE.parent), 1)
+    def log(self, text):
+        self.log_box.config(state="normal")
+        self.log_box.insert("end", text + "\n")
+        self.log_box.delete("1.0", "end - 61 lines")
+        self.log_box.see("end")
+        self.log_box.config(state="disabled")
+
+    def do_inject(self):
+        error = self.bridge.inject()
+        if error == "denied":
+            self.log("Access denied. Cemu is probably running as administrator.")
+            self.admin_button.pack(pady=2, after=self.admin_row)
+        elif error:
+            self.log(error)
+        else:
+            self.log("Injected. Waiting for the camera.")
+
+    def inject_clicked(self):
+        if self.bridge.loaded:
+            self.log("Ejected." if self.bridge.eject() else "Could not eject.")
+        else:
+            self.do_inject()
+        self.poll()
+
+    def poll(self):
+        pid = self.bridge.refresh()
+        if pid != self.seen_pid:
+            self.seen_pid, self.auto_tried = pid, False
+            self.admin_button.pack_forget()
+        if (pid and self.auto_inject.get() and not self.bridge.loaded
+                and not self.auto_tried and self.bridge.dll):
+            self.auto_tried = True
+            self.do_inject()
+        for line in self.bridge.messages():
+            self.log(line)
+        state = self.bridge.state()
+        if self.bridge.dll is None:
+            text = "botw-mousecam-rewrite.dll not found.\nPut it in the mousecam folder."
+        elif not state["cemu"]:
+            text = "Cemu: not running"
+        elif not state["loaded"]:
+            text = "Cemu: running\nMod: not loaded"
+        else:
+            text = "\n".join([
+                "Cemu: running",
+                "Mod: loaded",
+                "Camera: " + ("found" if state["camera"] else "searching"),
+                "Menus: " + ("found" if state["menu"] else "not found, open and close a menu"),
+                "Mouse camera: " + ("on" if state["active"] else "off (F2 in game)"),
+            ])
+        self.mod_status.config(text=text)
+        self.inject_button.config(text="Eject" if state["loaded"] else "Inject")
 
     def refresh(self):
         for name, button in self.buttons.items():
@@ -280,8 +397,10 @@ class App:
 
     def save(self):
         try:
-            PROFILE.write_text(json.dumps({"keys": self.keys, "sens": self.sens.get(),
-                                          "mod": self.use_mod.get()}))
+            PROFILE.write_text(json.dumps({
+                "keys": self.keys, "sens": self.sens.get(), "mod": self.use_mod.get(),
+                "auto_inject": self.auto_inject.get(),
+                "mod_settings": self.bridge.settings}))
         except OSError:
             self.root.title("Could not save keyboard.json")
 
@@ -323,7 +442,7 @@ class App:
         self.vx = self.vy = 0.0
         if self.capturing:
             show_cursor()
-            self.capturing = False
+            self.capturing = self.hidden = False
 
     def send(self):
         if self.sending:
@@ -367,6 +486,9 @@ class App:
         self.was_f8 = f8
         if self.waiting:
             self.listen()
+        if time.monotonic() >= self.poll_at:
+            self.poll_at = time.monotonic() + 1.0
+            self.poll()
         hwnd = game_window() if self.enabled and not self.waiting else None
         if hwnd:
             self.play(hwnd)
@@ -381,12 +503,14 @@ class App:
         point = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(point))
         dx, dy = (point.x - cx, point.y - cy) if self.capturing else (0, 0)
-        mod = self.use_mod.get()
-        if not self.capturing:
-            if not mod:
+        mod = self.use_mod.get() and self.bridge.camera_active()
+        self.capturing = True
+        if mod:
+            self.hidden = False
+        else:
+            if not self.hidden:
                 hide_cursor()
-            self.capturing = True
-        if not mod:
+                self.hidden = True
             user32.SetCursorPos(cx, cy)
 
         held = {name for name, key in self.keys.items() if down(key)}
@@ -411,6 +535,8 @@ class App:
     def close(self):
         self.release()
         self.save()
+        if self.bridge.loaded:
+            self.bridge.eject()
         self.root.destroy()
 
 

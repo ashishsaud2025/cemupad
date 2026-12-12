@@ -315,7 +315,9 @@ class Bridge:
             if field == "magnesis_speed":
                 value = max(0, min(2, int(value)))
             elif field in ("sens_x", "sens_y"):
-                value = max(0.05, float(value))
+                value = max(0.1, min(10.0, float(value)))
+            elif field == "pull_sens":
+                value = max(1.0, min(10.0, float(value)))
             elif field in ("magnesis_sens", "magnesis_sens_y"):
                 value = max(0.01, min(2.0, float(value)))
             elif field == "independent_sens":
