@@ -261,10 +261,17 @@ def restart_as_admin():
 
 
 def find_dll(root):
-    for path in (root / "mousecam" / DLL_NAME,
-                 root / "third_party" / "botw-mousecam" / "bin" / "Release" / DLL_NAME):
-        if path.exists():
-            return path
+    # A frozen build unpacks datas next to the bootloader in sys._MEIPASS,
+    # not next to the exe, so search there as well.
+    roots = [Path(root)]
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        roots.append(Path(bundled))
+    for base in roots:
+        for path in (base / "mousecam" / DLL_NAME,
+                     base / "third_party" / "botw-mousecam" / "bin" / "Release" / DLL_NAME):
+            if path.exists():
+                return path
     return None
 
 
