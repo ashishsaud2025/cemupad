@@ -470,8 +470,6 @@ class App:
         row.pack(fill="x")
         self.inject_button = flat_button(row, "Inject", self.inject_clicked, primary=True)
         self.inject_button.pack(side="left", fill="x", expand=True, padx=(0, 4))
-        flat_button(row, "Camera on/off", lambda: self.bridge.request("req_toggle")
-                    ).pack(side="left", fill="x", expand=True, padx=4)
         flat_button(row, "Rescan", lambda: self.bridge.request("req_reset")
                     ).pack(side="left", fill="x", expand=True, padx=(4, 0))
         self.admin_button = flat_button(panel, "Restart as administrator",
@@ -564,6 +562,9 @@ class App:
 
     def mod_toggled(self):
         self.release()
+        if not self.use_mod.get() and self.bridge.camera_active():
+            self.bridge.request("req_toggle")
+            self.log("Mouse camera turned off with the mod.")
         self.save()
 
     def log(self, text):

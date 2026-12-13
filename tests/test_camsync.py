@@ -35,6 +35,12 @@ class CameraRequestTest(unittest.TestCase):
         self.assertFalse(camera_request(True, True, mod_state(), 10.2, 10.0))
         self.assertTrue(camera_request(True, True, mod_state(), 10.5, 10.0))
 
+    def test_unticked_requests_nothing_even_when_camera_is_on(self):
+        self.assertFalse(camera_request(True, False, mod_state(active=True), 10.0, 0.0))
+
+    def test_camera_lost_while_on_requests_nothing(self):
+        self.assertFalse(camera_request(False, True, mod_state(active=True, camera=False), 10.0, 0.0))
+
 
 if __name__ == "__main__":
     unittest.main()
