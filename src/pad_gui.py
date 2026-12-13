@@ -20,6 +20,10 @@ HERE = (Path(sys.executable).parent if getattr(sys, "frozen", False)
 PROFILE = HERE / "keyboard.json"
 F8, ESC = 0x77, 0x1B
 LEGACY_CONFIG = HERE / "mousecam" / "mousecam_config.json"
+MAPS = [
+    ("Keyboard map", "CemuPad keyboard map", "keyboard-mapping.png"),
+    ("Controller labels", "CemuPad controller labels", "controller-labels.png"),
+]
 SPEEDS = ["Vanilla", "Extended", "Unlimited"]
 CHECKS = [
     ("full_orbit_camera", "Full orbit camera"),
@@ -187,6 +191,12 @@ def hide_cursor():
         user32.SetSystemCursor(blank, cursor_id)
 
 
+def asset(name):
+    """Locate a file shipped in docs/, both from source and inside the onefile exe."""
+    root = Path(getattr(sys, "_MEIPASS", HERE))
+    return root / "docs" / name
+
+
 def game_window():
     hwnd = user32.GetForegroundWindow()
     title = ctypes.create_unicode_buffer(300)
@@ -229,6 +239,7 @@ class App:
         self.waiting = None
         self.use_mod = tk.BooleanVar(value=use_mod)
         self.notches, self.menu = 0, None
+        self.map_window = None
         self.toggle_at = float("-inf")
         self.vx = self.vy = self.last_time = 0.0
         mouse.Listener(on_scroll=self.on_scroll).start()
@@ -281,6 +292,8 @@ class App:
         self.canvas.config(scrollregion=(0, 0, width, height))
 
     def scroll_page(self, event):
+        if (self.map_window is not None and event.widget.winfo_toplevel() is self.map_window):
+            return
         if event.widget is not self.log_box and event.delta:
             self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
@@ -321,6 +334,11 @@ class App:
         self.pill_text = tk.Label(pill, text="Cemu not running", bg=FIELD, fg=TEXT,
                                   font=(UI, 9))
         self.pill_text.pack(side="left", padx=(0, 12))
+        maps = tk.Frame(inner, bg=HEADER)
+        maps.pack(side="right")
+        for i, (label, title, filename) in enumerate(MAPS):
+            flat_button(maps, label, lambda t=title, f=filename: self.show_map(t, f)).pack(
+                side="left", padx=(0, 8) if i == 0 else 0)
         tk.Frame(self.root, bg=LINE, height=1).pack(fill="x")
 
     def build_bindings(self, parent, sens):
@@ -390,6 +408,46 @@ class App:
         menu.pack(side="left")
         flat_button(row, "Send", self.send, primary=True).pack(side="left", padx=8)
         flat_button(row, "Reset keys", self.reset_keys).pack(side="right")
+
+    def show_map(self, title, filename):
+        path = asset(filename)
+        if not path.is_file():
+            self.log(f"Image not found: {path}")
+            return
+        if self.map_window is not None and self.map_window.winfo_exists():
+            self.map_window.destroy()
+        self.map_window = tk.Toplevel(self.root)
+        window = self.map_window
+        window.title(f"{title} - Esc closes")
+        window.configure(bg=BG)
+        image = tk.PhotoImage(file=str(path))
+        width, height = image.width(), image.height()
+        view_w = min(width, window.winfo_screenwidth() - 100)
+        view_h = min(height, window.winfo_screenheight() - 140)
+        frame = tk.Frame(window, bg=BG)
+        frame.pack(fill="both", expand=True, padx=10, pady=10)
+        canvas = tk.Canvas(frame, bg=BG, highlightthickness=0,
+                           width=view_w, height=view_h, yscrollincrement=40)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        if view_h < height:
+            ybar = ttk.Scrollbar(frame, orient="vertical", command=canvas.yview)
+            ybar.grid(row=0, column=1, sticky="ns")
+            canvas.config(yscrollcommand=ybar.set)
+        if view_w < width:
+            xbar = ttk.Scrollbar(frame, orient="horizontal", command=canvas.xview)
+            xbar.grid(row=1, column=0, sticky="ew")
+            canvas.config(xscrollcommand=xbar.set)
+        canvas.create_image(0, 0, image=image, anchor="nw")
+        canvas.image = image
+        canvas.config(scrollregion=(0, 0, width, height))
+
+        def scroll_map(event):
+            canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+            return "break"
+
+        canvas.bind("<MouseWheel>", scroll_map)
+        window.bind("<Escape>", lambda _: window.destroy())
+        window.focus_set()
 
     def camera(self, dx, dy):
         now = time.monotonic()

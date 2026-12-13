@@ -15,6 +15,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 | `scripts/build_mod.bat` | Builds the mod DLL from `third_party` |
 | `scripts/release.bat` | Run `scripts\release.bat v0.5` from the repo root: builds the exe and the DLL, zips them into `release/` and publishes a GitHub release |
 | `docs/release-notes.md` | Notes attached to each release |
+| `docs/keyboard-mapping.png`, `docs/controller-labels.png` | Reference cards, also shown by the app |
 | `third_party/` | Source of the mouse camera mod, with its own licence |
 | `tools/` | Scripts used to search Cemu's memory for the camera |
 | `keyboard.json` | Your saved keys and settings. Created on first run, not in the repo |
@@ -86,6 +87,12 @@ Keep the window open while you play.
 Scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first to scroll shields instead.
 
 While aiming (right click held), the wheel changes bows. Hold Ctrl as well to change arrows.
+
+![Default keyboard and mouse bindings](docs/keyboard-mapping.png)
+
+![Controller button names](docs/controller-labels.png)
+
+The **Keyboard map** and **Controller labels** buttons in the app open these two cards. They show the defaults, so they may differ from keys you have rebound.
 
 ## Mouse camera mod (optional)
 

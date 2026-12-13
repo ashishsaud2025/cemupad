@@ -48,7 +48,7 @@ if not exist "%DLL%" goto fail
 
 echo === Building CemuPad.exe
 set "MSG=Exe build failed. Close CemuPad if it is running."
-py -m PyInstaller --noconfirm --clean --onefile --windowed --name CemuPad --specpath build --add-data "%CD%\%DLL%;mousecam" --collect-all vgamepad src\pad_gui.py || goto fail
+py -m PyInstaller --noconfirm --clean --onefile --windowed --name CemuPad --specpath build --add-data "%CD%\%DLL%;mousecam" --add-data "%CD%\docs\keyboard-mapping.png;docs" --add-data "%CD%\docs\controller-labels.png;docs" --collect-all vgamepad src\pad_gui.py || goto fail
 
 echo === Zipping
 set "MSG=Could not create the zip."
