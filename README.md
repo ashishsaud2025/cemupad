@@ -2,6 +2,8 @@
 
 Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a virtual Xbox 360 controller and feeds it your key presses and mouse movement, so Cemu sees a normal gamepad. Made so friends without a controller can play. Windows only.
 
+![The CemuPad settings window](docs/cemupad.png)
+
 ## Files
 
 | File | Purpose |
