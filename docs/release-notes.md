@@ -2,6 +2,16 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 
 
+## What's new in v0.6
+
+
+
+- F8 now switches the mouse camera together with the controller, and injects the mod on the same press. There is no F2 to press any more.
+- The mouse camera mod is ticked by default, so a fresh install is mod-first.
+- The source is tidier: the app lives in `src`, the batch files in `scripts`, the notes in `docs`. Nothing changes for people using the exe.
+
+
+
 ## Before you start
 
 
