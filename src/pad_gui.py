@@ -13,6 +13,7 @@ import vgamepad as vg
 from pynput import mouse
 
 import modbridge
+import camsync
 
 HERE = (Path(sys.executable).parent if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parent.parent)
@@ -210,7 +211,7 @@ class App:
         self.pad = vg.VX360Gamepad()
         self.keys = {name: a[2] for name, a in ACTIONS.items()}
         self.bridge = modbridge.Bridge(modbridge.find_dll(HERE))
-        sens, use_mod, auto = 35, self.bridge.dll is not None, False
+        sens, use_mod, auto = 35, True, False
         saved = {}
         try:
             saved = json.loads(PROFILE.read_text())
@@ -228,6 +229,7 @@ class App:
         self.waiting = None
         self.use_mod = tk.BooleanVar(value=use_mod)
         self.notches, self.menu = 0, None
+        self.toggle_at = float("-inf")
         self.vx = self.vy = self.last_time = 0.0
         mouse.Listener(on_scroll=self.on_scroll).start()
 
@@ -612,7 +614,7 @@ class App:
                 "Mod: loaded",
                 "Camera: " + ("found" if state["camera"] else "searching"),
                 "Menus: " + ("found" if state["menu"] else "not found, open and close a menu"),
-                "Mouse camera: " + ("on" if state["active"] else "off (F2 in game)"),
+                "Mouse camera: " + ("on" if state["active"] else "off"),
             ])
         if self.bridge.dll is None:
             dot, summary = RED, "Mod DLL missing"
@@ -649,7 +651,23 @@ class App:
 
     def toggle(self):
         self.enabled = not self.enabled
+        if self.enabled:
+            self.inject_for_camera()
         self.refresh()
+
+    def inject_for_camera(self):
+        if not self.use_mod.get() or self.bridge.loaded:
+            return
+        self.poll()
+        if not self.bridge.loaded:
+            self.do_inject()
+
+    def sync_camera(self):
+        now = time.monotonic()
+        if camsync.camera_request(self.enabled, self.use_mod.get(), self.bridge.state(),
+                                  now, self.toggle_at):
+            self.bridge.request("req_toggle")
+            self.toggle_at = now
 
     def change(self, name):
         self.refresh()
@@ -732,6 +750,7 @@ class App:
         if time.monotonic() >= self.poll_at:
             self.poll_at = time.monotonic() + 1.0
             self.poll()
+        self.sync_camera()
         hwnd = game_window() if self.enabled and not self.waiting else None
         if hwnd:
             self.play(hwnd)
