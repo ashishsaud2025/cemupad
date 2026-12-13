@@ -3,5 +3,7 @@ mousecam/
 __pycache__/
 dist/
 build/
+release/
+CemuPad-v*.zip
 *.spec
 tools/log.txt
