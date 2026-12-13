@@ -1,6 +1,6 @@
 # tools
 
-Scripts used to find the camera in Cemu's memory. Not needed to play. Run them from the open world with no menu open and `pad_gui.py` closed.
+Scripts used to find the camera in Cemu's memory. Not needed to play. Run them from the open world with no menu open and `src/pad_gui.py` closed.
 
 | Script | What it does |
 |---|---|

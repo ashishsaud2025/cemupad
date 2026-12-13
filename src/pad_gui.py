@@ -14,7 +14,8 @@ from pynput import mouse
 
 import modbridge
 
-HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
+HERE = (Path(sys.executable).parent if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parent.parent)
 PROFILE = HERE / "keyboard.json"
 F8, ESC = 0x77, 0x1B
 LEGACY_CONFIG = HERE / "mousecam" / "mousecam_config.json"

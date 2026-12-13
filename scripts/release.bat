@@ -2,7 +2,7 @@
 rem Usage: release.bat v0.5
 rem Builds the mod DLL and the exe, zips them and publishes a GitHub release.
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 set "VER=%~1"
 set "ZIP=CemuPad-%~1.zip"
@@ -17,8 +17,8 @@ where py >nul 2>nul || goto fail
 where gh >nul 2>nul || goto fail
 set "MSG=Not signed in to GitHub. Run: gh auth login"
 gh auth status >nul 2>nul || goto fail
-set "MSG=release-notes.md is missing."
-if not exist release-notes.md goto fail
+set "MSG=docs\release-notes.md is missing."
+if not exist docs\release-notes.md goto fail
 set "MSG=You have uncommitted changes. Commit them first."
 git diff --quiet HEAD || goto fail
 set "MSG=%VER% already exists. Pick a new version."
@@ -38,16 +38,16 @@ set "VSDIR="
 for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
 if not defined VSDIR goto fail
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || goto fail
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 :build_dll
 set "MSG=DLL build failed."
-call build_mod.bat || goto fail
+call scripts\build_mod.bat || goto fail
 if not exist "%DLL%" goto fail
 
 echo === Building CemuPad.exe
 set "MSG=Exe build failed. Close CemuPad if it is running."
-py -m PyInstaller --noconfirm --clean --onefile --windowed --name CemuPad --specpath build --add-data "%CD%\%DLL%;mousecam" --collect-all vgamepad pad_gui.py || goto fail
+py -m PyInstaller --noconfirm --clean --onefile --windowed --name CemuPad --specpath build --add-data "%CD%\%DLL%;mousecam" --collect-all vgamepad src\pad_gui.py || goto fail
 
 echo === Zipping
 set "MSG=Could not create the zip."
@@ -58,7 +58,7 @@ copy /y third_party\botw-mousecam\LICENSE release\MOUSECAM-LICENSE >nul || goto 
 powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Compress-Archive -Force -Path 'release\CemuPad.exe','release\LICENSE','release\MOUSECAM-LICENSE' -DestinationPath $env:ZIP" || goto fail
 
 echo.
-echo Ready to publish %VER% with %ZIP% and release-notes.md
+echo Ready to publish %VER% with %ZIP% and docs\release-notes.md
 set "OK="
 set /p "OK=Publish now? [y/N] "
 set "MSG=Not published. The zip is ready."
@@ -69,7 +69,7 @@ git push origin HEAD || goto fail
 set "SHA="
 for /f %%i in ('git rev-parse HEAD') do set "SHA=%%i"
 set "MSG=Release failed."
-gh release create "%VER%" "%ZIP%" --title "CemuPad %VER%" --notes-file release-notes.md --target %SHA% || goto fail
+gh release create "%VER%" "%ZIP%" --title "CemuPad %VER%" --notes-file docs\release-notes.md --target %SHA% || goto fail
 git fetch --tags >nul 2>nul
 echo Released %VER%.
 exit /b 0

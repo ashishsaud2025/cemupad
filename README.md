@@ -6,11 +6,13 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 | File | Purpose |
 |---|---|
-| `pad_gui.py` | Main app: settings window, key rebinding, camera, weapon wheel scrolling |
-| `modbridge.py` | Loads the mouse camera mod into Cemu and talks to it |
-| `pad.py` | Older console-only version with fixed keys (optional) |
+| `src/pad_gui.py` | Main app: settings window, key rebinding, camera, weapon wheel scrolling |
+| `src/modbridge.py` | Loads the mouse camera mod into Cemu and talks to it |
+| `tools/pad.py` | Older console-only version with fixed keys (optional) |
 | `requirements.txt` | Python packages |
-| `build_mod.bat` | Builds the mod DLL from `third_party` |
+| `scripts/build_mod.bat` | Builds the mod DLL from `third_party` |
+| `scripts/release.bat` | Builds the exe and the DLL, zips them and publishes a GitHub release |
+| `docs/release-notes.md` | Notes attached to each release |
 | `third_party/` | Source of the mouse camera mod, with its own licence |
 | `tools/` | Scripts used to search Cemu's memory for the camera |
 | `keyboard.json` | Your saved keys and settings. Created on first run, not in the repo |
@@ -38,14 +40,14 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 ## Run
 
 ```
-py pad_gui.py
+py src\pad_gui.py
 ```
 
 Keep the window open while you play.
 
 ## Set up Cemu (one time)
 
-1. Start `pad_gui.py`, then open Cemu and go to **Options > Input settings**.
+1. Start `src\pad_gui.py`, then open Cemu and go to **Options > Input settings**.
 2. Add a controller profile, set the API to the virtual Xbox 360 controller (XInput or SDL) and pick Controller 1.
 3. In the app, choose an input in the dropdown and press **Send**. Within 4 seconds click the matching field in Cemu. Repeat for every button, ZL, ZR and all eight stick directions.
 4. Save the profile in Cemu.
@@ -87,16 +89,16 @@ While aiming (right click held), the wheel changes bows. Hold Ctrl as well to ch
 
 Without the mod, the mouse is recentered every frame and turned into right stick movement. With it, the game camera is moved directly, which is smoother and lets the mouse steer Magnesis.
 
-The mod is BOTW Mousecam Rewrite. Its source is in `third_party/botw-mousecam`. `pad_gui.py` does the job of the mod's own companion app: it loads the DLL into Cemu, sends it your settings and shows what it found. The companion exe is not used.
+The mod is BOTW Mousecam Rewrite. Its source is in `third_party/botw-mousecam`. `src/pad_gui.py` does the job of the mod's own companion app: it loads the DLL into Cemu, sends it your settings and shows what it found. The companion exe is not used.
 
 You need `botw-mousecam-rewrite.dll` in the `mousecam` folder. Either:
 
-- build it: install Visual Studio 2022 with the C++ desktop workload, open the **x64 Native Tools Command Prompt for VS 2022** in this folder and run `build_mod.bat`, or
+- build it: install Visual Studio 2022 with the C++ desktop workload, open the **x64 Native Tools Command Prompt for VS 2022** in this folder and run `scripts\build_mod.bat`, or
 - download it from the mod's Nexus Mods page and scan it on VirusTotal first. Building is safer, because the DLL has to match the source in `third_party`.
 
 To use it:
 
-1. Start `pad_gui.py`, start Cemu and load your save.
+1. Start `src\pad_gui.py`, start Cemu and load your save.
 2. Click **Inject** in the mod panel, or tick **Inject when Cemu starts**.
 3. Wait for `Camera: found`. Then open and close the inventory a few times until `Menus: found`. Without it, loading a new area breaks the camera and you have to eject and inject again.
 4. Press **F2** in game to switch the mouse camera on or off. While it is off, or the mod isn't loaded, the normal mouse camera is used.
@@ -110,17 +112,17 @@ The mouse does not move through menus. Use W A S D and the wheel there.
 ## Old console version
 
 ```
-python pad.py bind    # one time, like Send in the app
-python pad.py         # F8 on/off, F10 quit
+python tools\pad.py bind    # one time, like Send in the app
+python tools\pad.py         # F8 on/off, F10 quit
 ```
 
-Keys and sensitivity are set at the top of `pad.py`.
+Keys and sensitivity are set at the top of `tools/pad.py`.
 
 ## Troubleshooting
 
 - **Nothing happens in game:** the app must be ON and the focused window must be a running game in `cemu.exe`. Menus and settings dialogs are ignored on purpose.
 - **Cemu doesn't see the controller:** check ViGEmBus is installed and the Cemu input API matches.
-- **Cursor stays hidden after a crash:** start `pad_gui.py` again and close it normally, or sign out and back in.
+- **Cursor stays hidden after a crash:** start `src\pad_gui.py` again and close it normally, or sign out and back in.
 - **Settings not saving:** make sure the folder is writable.
 - **Inject says the DLL was not found:** it must be at `mousecam\botw-mousecam-rewrite.dll`.
 - **Mod loaded but `Camera` stays on searching:** the scan needs the game running in the open world. Click **Rescan**. Check **Cemu Experimental build** matches the Cemu you use.
