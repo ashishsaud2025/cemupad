@@ -1,13 +1,14 @@
 @echo off
-rem Usage: release.bat v0.5
+rem Usage, from the repo root: scripts\release.bat v0.5
 rem Builds the mod DLL and the exe, zips them and publishes a GitHub release.
+rem Works from any folder; the release files all land in release\.
 setlocal
 cd /d "%~dp0.."
 
 set "VER=%~1"
-set "ZIP=CemuPad-%~1.zip"
+set "ZIP=release\CemuPad-%~1.zip"
 set "DLL=mousecam\botw-mousecam-rewrite.dll"
-set "MSG=Usage: release.bat v0.5"
+set "MSG=Usage, from the repo root: scripts\release.bat v0.5"
 if "%VER%"=="" goto fail
 if not "%VER:~0,1%"=="v" goto fail
 
@@ -55,7 +56,7 @@ if not exist release mkdir release
 copy /y dist\CemuPad.exe release\ >nul || goto fail
 copy /y LICENSE release\ >nul || goto fail
 copy /y third_party\botw-mousecam\LICENSE release\MOUSECAM-LICENSE >nul || goto fail
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Compress-Archive -Force -Path 'release\CemuPad.exe','release\LICENSE','release\MOUSECAM-LICENSE' -DestinationPath $env:ZIP" || goto fail
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Compress-Archive -Force -Path 'release\CemuPad.exe','release\LICENSE','release\MOUSECAM-LICENSE' -DestinationPath '%ZIP%'" || goto fail
 
 echo.
 echo Ready to publish %VER% with %ZIP% and docs\release-notes.md

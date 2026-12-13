@@ -11,7 +11,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 | `tools/pad.py` | Older console-only version with fixed keys (optional) |
 | `requirements.txt` | Python packages |
 | `scripts/build_mod.bat` | Builds the mod DLL from `third_party` |
-| `scripts/release.bat` | Builds the exe and the DLL, zips them and publishes a GitHub release |
+| `scripts/release.bat` | Run `scripts\release.bat v0.5` from the repo root: builds the exe and the DLL, zips them into `release/` and publishes a GitHub release |
 | `docs/release-notes.md` | Notes attached to each release |
 | `third_party/` | Source of the mouse camera mod, with its own licence |
 | `tools/` | Scripts used to search Cemu's memory for the camera |
