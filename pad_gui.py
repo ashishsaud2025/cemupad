@@ -53,6 +53,7 @@ ACTIONS = {
     "zl": ("Lock-on (ZL)", "zl", 0x04),
     "zl2": ("Shield (ZL)", "zl", ord("Q")),
     "zr": ("Bow (ZR)", "zr", 0x02),
+    "arrows": ("Arrow wheel (hold)", None, 0x11),
     "l": ("Use rune (L)", B.XUSB_GAMEPAD_LEFT_SHOULDER, ord("G")),
     "r": ("Throw weapon (R)", B.XUSB_GAMEPAD_RIGHT_SHOULDER, ord("R")),
     "plus": ("Inventory (+)", B.XUSB_GAMEPAD_START, 0x09),
@@ -85,7 +86,8 @@ GROUPS = [
      ("Menus and runes", [("plus", "Inventory", "+"), ("minus", "Map", "-"),
                           ("l", "Use rune", "L")])],
     [("Combat", [("y", "Attack", "Y"), ("zl", "Lock-on", "ZL"), ("zl2", "Shield", "ZL"),
-                 ("zr", "Bow", "ZR"), ("r", "Throw weapon", "R"), ("rs", "Scope", "R3")]),
+                 ("zr", "Bow", "ZR"), ("arrows", "Arrow wheel (hold)", ""),
+                 ("r", "Throw weapon", "R"), ("rs", "Scope", "R3")]),
      ("D-pad", [("d1", "Up", ""), ("d2", "Down", ""), ("d3", "Left", ""), ("d4", "Right", "")])],
 ]
 
@@ -229,13 +231,12 @@ class App:
         mouse.Listener(on_scroll=self.on_scroll).start()
 
         root.title("Cemu Keyboard Controller")
-        root.resizable(False, False)
+        root.resizable(True, True)
         root.configure(bg=BG)
         self.buttons = {}
         self.setup_style()
         self.build_header()
-        body = tk.Frame(root, bg=BG)
-        body.pack(fill="both", expand=True, padx=24, pady=20)
+        body = self.build_scroll_area()
         body.columnconfigure(1, weight=1)
         body.rowconfigure(0, weight=1)
         left = tk.Frame(body, bg=BG)
@@ -246,8 +247,49 @@ class App:
         self.build_setup(left)
         self.build_mod_panel(right)
         self.refresh()
+        self.fit_window()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.tick()
+
+    def build_scroll_area(self):
+        area = tk.Frame(self.root, bg=BG)
+        area.pack(fill="both", expand=True)
+        area.rowconfigure(0, weight=1)
+        area.columnconfigure(0, weight=1)
+        self.canvas = tk.Canvas(area, bg=BG, highlightthickness=0, yscrollincrement=30)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        ybar = ttk.Scrollbar(area, orient="vertical", command=self.canvas.yview)
+        ybar.grid(row=0, column=1, sticky="ns")
+        xbar = ttk.Scrollbar(area, orient="horizontal", command=self.canvas.xview)
+        xbar.grid(row=1, column=0, sticky="ew")
+        self.canvas.config(yscrollcommand=ybar.set, xscrollcommand=xbar.set)
+        self.page = tk.Frame(self.canvas, bg=BG)
+        body = tk.Frame(self.page, bg=BG)
+        body.pack(fill="both", expand=True, padx=24, pady=20)
+        self.page_id = self.canvas.create_window(0, 0, window=self.page, anchor="nw")
+        self.canvas.bind("<Configure>", self.layout)
+        self.root.bind_all("<MouseWheel>", self.scroll_page)
+        return body
+
+    def layout(self, event=None):
+        width = max(self.canvas.winfo_width(), self.page.winfo_reqwidth())
+        height = max(self.canvas.winfo_height(), self.page.winfo_reqheight())
+        self.canvas.itemconfigure(self.page_id, width=width, height=height)
+        self.canvas.config(scrollregion=(0, 0, width, height))
+
+    def scroll_page(self, event):
+        if event.widget is not self.log_box and event.delta:
+            self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    def fit_window(self):
+        """Open at full size, but never larger than the screen."""
+        self.root.update_idletasks()
+        self.canvas.config(width=self.page.winfo_reqwidth(), height=self.page.winfo_reqheight())
+        self.root.update_idletasks()
+        width = min(self.root.winfo_reqwidth(), self.root.winfo_screenwidth() - 40)
+        height = min(self.root.winfo_reqheight(), self.root.winfo_screenheight() - 100)
+        self.root.geometry(f"{width}x{height}+10+0")
+        self.root.minsize(min(640, width), min(400, height))
 
     def setup_style(self):
         style = ttk.Style(self.root)
@@ -375,12 +417,16 @@ class App:
 
     def wheel(self, held):
         now = time.monotonic()
+        # D-pad left is shields, or arrows while the bow is out
+        left = not held.isdisjoint(("arrows", "d3", "zl2"))
+        side = B.XUSB_GAMEPAD_DPAD_LEFT if left else B.XUSB_GAMEPAD_DPAD_RIGHT
+        if self.notches and self.menu not in (None, side):
+            self.menu = None  # let go for one frame before opening the other side
+            return None
         if self.menu is None:
             if not self.notches:
                 return None
-            shields = "d3" in held or "zl2" in held
-            self.menu = (B.XUSB_GAMEPAD_DPAD_LEFT if shields
-                         else B.XUSB_GAMEPAD_DPAD_RIGHT)
+            self.menu = side
             self.next_step = now + 0.3
             self.pulse_end = 0
             self.close_at = now + 0.9
@@ -495,6 +541,7 @@ class App:
             self.first_person.pack(fill="x", after=self.first_person_check)
         else:
             self.first_person.pack_forget()
+        self.root.after_idle(self.layout)
 
     def speed_chosen(self, choice):
         self.bridge.settings["magnesis_speed_mode"] = SPEEDS.index(choice)
@@ -578,6 +625,7 @@ class App:
         self.pill_text.config(text=summary)
         self.mod_status.config(text=text)
         self.inject_button.config(text="Eject" if state["loaded"] else "Inject")
+        self.root.after_idle(self.layout)
 
     def refresh(self):
         for name, button in self.buttons.items():
