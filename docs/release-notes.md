@@ -2,13 +2,12 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 
 
-## What's new in v0.6
+## What's new in v0.7
 
 
 
-- F8 now switches the mouse camera together with the controller, and injects the mod on the same press. There is no F2 to press any more.
-- The mouse camera mod is ticked by default, so a fresh install is mod-first.
-- The source is tidier: the app lives in `src`, the batch files in `scripts`, the notes in `docs`. Nothing changes for people using the exe.
+- The app shows the defaults: **Keyboard map** and **Controller labels** buttons in the header open the key map and the controller button names. Both cards are in the README too.
+- The cards are inside the exe, so they work offline and on a fresh copy. They show the defaults even after you rebind keys.
 
 
 
@@ -58,7 +57,7 @@ Reboot if the installer asks.
 
 
 
-Start the game, then press F8 to turn CemuPad on or off. It only reacts while the focused window is a game in Cemu. Click any key box in the app to rebind it.
+Start the game, then press F8 to turn CemuPad on or off. It only reacts while the focused window is a game in Cemu. Click any key box in the app to rebind it. The two buttons at the top open the default key map and the controller labels.
 
 
 
