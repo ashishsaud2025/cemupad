@@ -53,6 +53,7 @@ ACTIONS = {
     "zl": ("Lock-on (ZL)", "zl", 0x04),
     "zl2": ("Shield (ZL)", "zl", ord("Q")),
     "zr": ("Bow (ZR)", "zr", 0x02),
+    "arrows": ("Arrow wheel (hold)", None, 0x11),
     "l": ("Use rune (L)", B.XUSB_GAMEPAD_LEFT_SHOULDER, ord("G")),
     "r": ("Throw weapon (R)", B.XUSB_GAMEPAD_RIGHT_SHOULDER, ord("R")),
     "plus": ("Inventory (+)", B.XUSB_GAMEPAD_START, 0x09),
@@ -85,7 +86,8 @@ GROUPS = [
      ("Menus and runes", [("plus", "Inventory", "+"), ("minus", "Map", "-"),
                           ("l", "Use rune", "L")])],
     [("Combat", [("y", "Attack", "Y"), ("zl", "Lock-on", "ZL"), ("zl2", "Shield", "ZL"),
-                 ("zr", "Bow", "ZR"), ("r", "Throw weapon", "R"), ("rs", "Scope", "R3")]),
+                 ("zr", "Bow", "ZR"), ("arrows", "Arrow wheel (hold)", ""),
+                 ("r", "Throw weapon", "R"), ("rs", "Scope", "R3")]),
      ("D-pad", [("d1", "Up", ""), ("d2", "Down", ""), ("d3", "Left", ""), ("d4", "Right", "")])],
 ]
 
@@ -375,12 +377,16 @@ class App:
 
     def wheel(self, held):
         now = time.monotonic()
+        # D-pad left is shields, or arrows while the bow is out
+        left = not held.isdisjoint(("arrows", "d3", "zl2"))
+        side = B.XUSB_GAMEPAD_DPAD_LEFT if left else B.XUSB_GAMEPAD_DPAD_RIGHT
+        if self.notches and self.menu not in (None, side):
+            self.menu = None  # let go for one frame before opening the other side
+            return None
         if self.menu is None:
             if not self.notches:
                 return None
-            shields = "d3" in held or "zl2" in held
-            self.menu = (B.XUSB_GAMEPAD_DPAD_LEFT if shields
-                         else B.XUSB_GAMEPAD_DPAD_RIGHT)
+            self.menu = side
             self.next_step = now + 0.3
             self.pulse_end = 0
             self.close_at = now + 0.9

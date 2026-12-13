@@ -70,6 +70,7 @@ Keep the window open while you play.
 | Lock-on (ZL) | Middle click |
 | Shield (ZL) | Q (Q + E to parry) |
 | Bow (ZR) | Right click |
+| Arrow wheel (hold while aiming) | Ctrl |
 | Use rune (L) | G |
 | Throw weapon (R) | R |
 | Inventory (+) | Tab |
@@ -79,6 +80,8 @@ Keep the window open while you play.
 | D-pad up / down / left / right | 1 / 2 / 3 / 4 |
 
 Scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first to scroll shields instead.
+
+While aiming (right click held), the wheel changes bows. Hold Ctrl as well to change arrows.
 
 ## Mouse camera mod (optional)
 
