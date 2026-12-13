@@ -55,7 +55,7 @@ Keep the window open while you play.
 ## Playing
 
 1. Start the game in Cemu. The app only reacts while the focused window is a running game in `cemu.exe`.
-2. Press **F8** to turn it on or off, or click the status button at the top.
+2. Press **F8** to turn it on or off, or click the status button at the top. With **Use the mod for the camera** ticked, F8 switches the game's mouse camera with it, and injects the mod if it isn't loaded yet.
 3. Click a key box in the app to rebind it, then press the new key. `Esc` and `F8` can't be used. A key can only do one thing, so reassigning it clears the old action.
 4. **Reset keys** restores the defaults. **Camera speed** sets mouse turning when the mod is off.
 
@@ -99,9 +99,9 @@ You need `botw-mousecam-rewrite.dll` in the `mousecam` folder. Either:
 To use it:
 
 1. Start `src\pad_gui.py`, start Cemu and load your save.
-2. Click **Inject** in the mod panel, or tick **Inject when Cemu starts**.
+2. Click **Inject** in the mod panel, or tick **Inject when Cemu starts**. You don't have to: turning the controller on with F8 injects it too.
 3. Wait for `Camera: found`. Then open and close the inventory a few times until `Menus: found`. Without it, loading a new area breaks the camera and you have to eject and inject again.
-4. Press **F2** in game to switch the mouse camera on or off. While it is off, or the mod isn't loaded, the normal mouse camera is used.
+4. The mouse camera follows F8: on with the controller, off with it. There is no second switch to press. Until the mod is loaded, or if **Use the mod for the camera** is cleared, the normal mouse camera is used.
 
 Settings apply straight away. **Rescan** makes the mod search for the camera again, and **Eject** (or closing the app) removes it from Cemu.
 

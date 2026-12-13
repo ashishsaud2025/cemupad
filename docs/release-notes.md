@@ -62,11 +62,9 @@ Move with W A S D, look with the mouse, attack with left click, bow with right c
 
 1. Start Cemu and load your save.
 
-2. Click Inject in the Mouse camera mod panel.
+2. F8 turns the controller and the mouse camera on together, and injects the mod if it isn't loaded. Wait for `Camera: found`, then open and close the inventory a few times until `Menus: found`.
 
-3. Wait for `Camera: found`, then open and close the inventory a few times until `Menus: found`.
-
-4. Press F2 in game to switch the mouse camera on or off.
+3. That's it. There is no F2 to press: turning the controller off with F8 turns the mouse camera off with it.
 
 
 
