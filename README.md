@@ -9,6 +9,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 | File | Purpose |
 |---|---|
 | `src/pad_gui.py` | Main app: settings window, key rebinding, camera, weapon wheel scrolling |
+| `src/dsu.py` | Motion server that feeds the simulated gyro to Cemu (DSU protocol) |
 | `src/modbridge.py` | Loads the mouse camera mod into Cemu and talks to it |
 | `tools/pad.py` | Older console-only version with fixed keys (optional) |
 | `requirements.txt` | Python packages |
@@ -59,7 +60,7 @@ Keep the window open while you play.
 
 1. Start the game in Cemu. The app only reacts while the focused window is a running game in `cemu.exe`.
 2. Press **F8** to turn it on or off, or click the status button at the top. With **Use the mod for the camera** ticked, F8 switches the game's mouse camera with it, and injects the mod if it isn't loaded yet.
-3. Click a key box in the app to rebind it, then press the new key. `Esc` and `F8` can't be used. A key can only do one thing, so reassigning it clears the old action.
+3. Click a key box in the app to rebind it, then press the new key. `Esc`, `F8` and `F3` can't be used. A key can only do one thing, so reassigning it clears the old action.
 4. **Reset keys** restores the defaults. **Camera speed** sets mouse turning when the mod is off.
 
 ### Default keys
@@ -95,6 +96,20 @@ While aiming (right click held), the wheel changes bows. Hold Ctrl as well to ch
 ![Controller button names](docs/controller-labels.png)
 
 The **Keyboard map** and **Controller labels** buttons in the app open these two cards. They show the defaults, so they may differ from keys you have rebound.
+
+## Gyro for shrines (optional)
+
+Some shrines (the tilting maze puzzles) need the GamePad's motion sensors. The virtual Xbox 360 pad has none, so the app also acts as a motion server (DSU, UDP port 26760) and turns the mouse into a tilting pad.
+
+One-time setup in Cemu: **Options > Input settings**, open Controller 1, add a second controller with the API **DSUController**, server `127.0.0.1`, port `26760`, controller 1. Cemu takes motion from it. Keep your Xbox 360 controller in the same profile for the buttons.
+
+Playing:
+
+1. Turn the app on with **F8** and focus Cemu as usual.
+2. Press **F3** to enter gyro mode. The status button changes to "Gyro mode". The mouse now tips the pad instead of turning the camera: move it right or left to roll, forward or back to pitch. The pad stays tipped where you leave it.
+3. Press **F3** again to leave. Entering gyro mode always starts level, so leaving and re-entering recentres the tilt.
+
+Keys and the left stick still work in gyro mode. If a tilt goes the wrong way, or too fast or slow, change `GYRO_INVERT_PITCH`, `GYRO_INVERT_ROLL` or `GYRO_DEG_PER_COUNT` at the top of `src/pad_gui.py`. F3 can't be rebound to another action.
 
 ## Mouse camera mod (optional)
 
@@ -140,7 +155,7 @@ Keys and sensitivity are set at the top of `tools/pad.py`.
 
 ## Limitations
 
-- Motion controls (some shrines) are not supported.
+- Gyro is simulated from the mouse tilt, not from a real sensor, so it suits tilt puzzles better than fine gyro aiming.
 - Windows only.
 
 ## Licence

@@ -14,11 +14,12 @@ from pynput import mouse
 
 import modbridge
 import camsync
+import dsu
 
 HERE = (Path(sys.executable).parent if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parent.parent)
 PROFILE = HERE / "keyboard.json"
-F8, ESC = 0x77, 0x1B
+F8, F3, ESC = 0x77, 0x72, 0x1B
 LEGACY_CONFIG = HERE / "mousecam" / "mousecam_config.json"
 MAPS = [
     ("Keyboard map", "CemuPad keyboard map", "keyboard-mapping.png"),
@@ -49,6 +50,10 @@ MIN_TILT = 0.20
 MAP_ZOOM_PULSE = 0.12   # seconds the stick is held per wheel notch
 MAP_ZOOM_GAP = 0.05     # pause between notches
 MAP_ZOOM_INVERT = False  # set True if scrolling up zooms out in your game
+# Gyro mode (F3): the mouse tips a virtual pad, sent to Cemu as DSU motion.
+GYRO_DEG_PER_COUNT = 0.12   # degrees of tilt per mouse count; raise for a faster tilt
+GYRO_INVERT_PITCH = False   # mouse forward tips the pad's top away
+GYRO_INVERT_ROLL = False    # mouse right tips the pad's right side down
 
 B = vg.XUSB_BUTTON
 ACTIONS = {
@@ -244,6 +249,10 @@ class App:
         self.use_mod = tk.BooleanVar(value=use_mod)
         self.notches, self.menu = 0, None
         self.map_open, self.prev_held = False, set()
+        self.gyro = self.was_f3 = False
+        self.tilt = dsu.Tilt()
+        self.gyro_time = 0.0
+        self.dsu = dsu.DsuServer(log=lambda text: self.log(text))
         self.zoom_until = self.zoom_next = 0.0
         self.zoom_dir = 0
         self.map_window = None
@@ -270,6 +279,7 @@ class App:
         self.refresh()
         self.fit_window()
         root.protocol("WM_DELETE_WINDOW", self.close)
+        self.dsu.start()
         self.tick()
 
     def build_scroll_area(self):
@@ -510,6 +520,24 @@ class App:
         self.pad.press_button(button=self.menu)
         return self.direction if now < self.pulse_end else 0
 
+    def set_gyro(self, on):
+        if on == self.gyro:
+            return
+        self.gyro = on
+        self.tilt.reset()
+        self.dsu.set_motion(*self.tilt.motion())
+        self.gyro_time = time.monotonic()
+        self.refresh()
+
+    def drive_gyro(self, dx, dy):
+        now = time.monotonic()
+        dt = min(0.05, max(0.001, now - self.gyro_time))
+        self.gyro_time = now
+        pitch = dy * GYRO_DEG_PER_COUNT * (-1 if GYRO_INVERT_PITCH else 1)
+        roll = -dx * GYRO_DEG_PER_COUNT * (-1 if GYRO_INVERT_ROLL else 1)
+        self.tilt.move(pitch, roll, dt)
+        self.dsu.set_motion(*self.tilt.motion())
+
     def track_map(self, held):
         """Follow whether the in-game map is open, from the keys pressed."""
         new = held - self.prev_held
@@ -721,7 +749,10 @@ class App:
     def refresh(self):
         for name, button in self.buttons.items():
             button.config(text=key_name(self.keys[name]), bg=FIELD, fg=TEXT)
-        if self.enabled:
+        if self.enabled and self.gyro:
+            self.status.config(text="Gyro mode  \u00b7  F3 to leave", bg=GREEN,
+                               activebackground=GREEN)
+        elif self.enabled:
             self.status.config(text="Controller ON  \u00b7  F8 to turn off", bg=GREEN,
                                activebackground=GREEN)
         else:
@@ -739,6 +770,8 @@ class App:
 
     def toggle(self):
         self.enabled = not self.enabled
+        if not self.enabled:
+            self.set_gyro(False)
         if self.enabled:
             self.inject_for_camera()
         self.refresh()
@@ -752,7 +785,8 @@ class App:
 
     def sync_camera(self):
         now = time.monotonic()
-        if camsync.camera_request(self.enabled, self.use_mod.get(), self.bridge.state(),
+        if camsync.camera_request(self.enabled and not self.gyro, self.use_mod.get(),
+                                  self.bridge.state(),
                                   now, self.toggle_at):
             self.bridge.request("req_toggle")
             self.toggle_at = now
@@ -775,7 +809,7 @@ class App:
         if not pressed:
             return
         key = min(pressed)
-        if key != ESC and key != F8:
+        if key not in (ESC, F8, F3):
             for other in self.keys:
                 if self.keys[other] == key:
                     self.keys[other] = 0
@@ -789,6 +823,7 @@ class App:
         self.pad.update()
         self.notches, self.menu = 0, None
         self.map_open, self.prev_held, self.zoom_dir = False, set(), 0
+        self.set_gyro(False)
         self.vx = self.vy = 0.0
         if self.capturing:
             show_cursor()
@@ -834,6 +869,10 @@ class App:
         if f8 and not self.was_f8 and not self.sending:
             self.toggle()
         self.was_f8 = f8
+        f3 = down(F3)
+        if f3 and not self.was_f3 and self.enabled and not self.sending and not self.waiting:
+            self.set_gyro(not self.gyro)
+        self.was_f3 = f3
         if self.waiting:
             self.listen()
         if time.monotonic() >= self.poll_at:
@@ -854,7 +893,7 @@ class App:
         point = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(point))
         dx, dy = (point.x - cx, point.y - cy) if self.capturing else (0, 0)
-        mod = self.use_mod.get() and self.bridge.camera_active()
+        mod = self.use_mod.get() and self.bridge.camera_active() and not self.gyro
         self.capturing = True
         if mod:
             self.hidden = False
@@ -875,6 +914,13 @@ class App:
         self.pad.left_joystick_float(x * scale, y * scale)
 
         self.track_map(held)
+        if self.gyro:
+            # the mouse tips the virtual pad instead of turning the camera
+            self.menu, self.notches, self.vx, self.vy = None, 0, 0.0, 0.0
+            self.pad.right_joystick_float(0.0, 0.0)
+            self.pad.update()
+            self.drive_gyro(dx, dy)
+            return
         if self.map_open:
             # wheel zooms the map; the mouse must not nudge the stick here
             self.menu = None
@@ -893,6 +939,7 @@ class App:
 
     def close(self):
         self.release()
+        self.dsu.stop()
         self.save()
         if self.bridge.loaded:
             self.bridge.eject()
