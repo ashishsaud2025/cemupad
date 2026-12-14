@@ -84,6 +84,8 @@ Keep the window open while you play.
 | Scope (right stick click) | V |
 | D-pad up / down / left / right | 1 / 2 / 3 / 4 |
 
+While the map is open (M), the scroll wheel zooms it: up zooms in, down zooms out.
+
 Scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first to scroll shields instead.
 
 While aiming (right click held), the wheel changes bows. Hold Ctrl as well to change arrows.

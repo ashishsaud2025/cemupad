@@ -45,6 +45,10 @@ FIRST_PERSON = [
     ("fps_magne_offset_side", "Side offset", -5.0, 5.0, 0.05),
 ]
 MIN_TILT = 0.20
+# Map zoom: the wheel drives the right stick up/down while the map is open.
+MAP_ZOOM_PULSE = 0.12   # seconds the stick is held per wheel notch
+MAP_ZOOM_GAP = 0.05     # pause between notches
+MAP_ZOOM_INVERT = False  # set True if scrolling up zooms out in your game
 
 B = vg.XUSB_BUTTON
 ACTIONS = {
@@ -239,6 +243,9 @@ class App:
         self.waiting = None
         self.use_mod = tk.BooleanVar(value=use_mod)
         self.notches, self.menu = 0, None
+        self.map_open, self.prev_held = False, set()
+        self.zoom_until = self.zoom_next = 0.0
+        self.zoom_dir = 0
         self.map_window = None
         self.toggle_at = float("-inf")
         self.vx = self.vy = self.last_time = 0.0
@@ -503,6 +510,28 @@ class App:
         self.pad.press_button(button=self.menu)
         return self.direction if now < self.pulse_end else 0
 
+    def track_map(self, held):
+        """Follow whether the in-game map is open, from the keys pressed."""
+        new = held - self.prev_held
+        self.prev_held = set(held)
+        if "minus" in new:
+            self.map_open = not self.map_open
+        elif self.map_open and not new.isdisjoint(("b", "plus")):
+            self.map_open = False
+
+    def map_zoom(self):
+        """Right stick Y for the map: each wheel notch is one short push."""
+        now = time.monotonic()
+        if self.notches and now >= max(self.zoom_until, self.zoom_next):
+            # wheel up (negative notches) zooms in
+            self.zoom_dir = 1 if self.notches < 0 else -1
+            if MAP_ZOOM_INVERT:
+                self.zoom_dir = -self.zoom_dir
+            self.notches += 1 if self.notches < 0 else -1
+            self.zoom_until = now + MAP_ZOOM_PULSE
+            self.zoom_next = self.zoom_until + MAP_ZOOM_GAP
+        return float(self.zoom_dir) if now < self.zoom_until else 0.0
+
     def load_mod_settings(self, saved):
         settings = dict(modbridge.DEFAULTS)
         try:
@@ -759,6 +788,7 @@ class App:
         self.pad.reset()
         self.pad.update()
         self.notches, self.menu = 0, None
+        self.map_open, self.prev_held, self.zoom_dir = False, set(), 0
         self.vx = self.vy = 0.0
         if self.capturing:
             show_cursor()
@@ -844,6 +874,14 @@ class App:
         scale = 0.707 if x and y else 1.0
         self.pad.left_joystick_float(x * scale, y * scale)
 
+        self.track_map(held)
+        if self.map_open:
+            # wheel zooms the map; the mouse must not nudge the stick here
+            self.menu = None
+            self.vx = self.vy = 0.0
+            self.pad.right_joystick_float(0.0, self.map_zoom())
+            self.pad.update()
+            return
         flick = self.wheel(held)
         if flick is None and mod:
             self.pad.right_joystick_float(0.0, 0.0)
