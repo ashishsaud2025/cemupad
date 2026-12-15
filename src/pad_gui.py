@@ -22,8 +22,8 @@ PROFILE = HERE / "keyboard.json"
 F8, F3, ESC = 0x77, 0x72, 0x1B
 LEGACY_CONFIG = HERE / "mousecam" / "mousecam_config.json"
 MAPS = [
-    ("Keyboard map", "CemuPad keyboard map", "keyboard-mapping.png"),
-    ("Controller labels", "CemuPad controller labels", "controller-labels.png"),
+    ("Keyboard & mouse", "CemuPad keyboard & mouse", "keyboard-mapping.png"),
+    ("Controller layout", "CemuPad controller layout", "controller-labels.png"),
 ]
 SPEEDS = ["Vanilla", "Extended", "Unlimited"]
 CHECKS = [
@@ -439,8 +439,16 @@ class App:
         window.configure(bg=BG)
         image = tk.PhotoImage(file=str(path))
         width, height = image.width(), image.height()
-        view_w = min(width, window.winfo_screenwidth() - 100)
-        view_h = min(height, window.winfo_screenheight() - 140)
+        screen_w = window.winfo_screenwidth() - 100
+        screen_h = window.winfo_screenheight() - 140
+        factor = 1
+        while width // factor > screen_w or height // factor > screen_h:
+            factor += 1
+        if factor > 1:
+            image = image.subsample(factor)
+            width, height = image.width(), image.height()
+        view_w = min(width, screen_w)
+        view_h = min(height, screen_h)
         frame = tk.Frame(window, bg=BG)
         frame.pack(fill="both", expand=True, padx=10, pady=10)
         canvas = tk.Canvas(frame, bg=BG, highlightthickness=0,

@@ -95,7 +95,7 @@ While aiming (right click held), the wheel changes bows. Hold Ctrl as well to ch
 
 ![Controller button names](docs/controller-labels.png)
 
-The **Keyboard map** and **Controller labels** buttons in the app open these two cards. They show the defaults, so they may differ from keys you have rebound.
+The **Keyboard & mouse** and **Controller layout** buttons in the app open these two cards. They show the defaults, so they may differ from keys you have rebound.
 
 ## Gyro for shrines (optional)
 

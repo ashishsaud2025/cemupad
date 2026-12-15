@@ -2,12 +2,13 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 
 
-## What's new in v0.7
+## What's new in v0.8
 
 
 
-- The app shows the defaults: **Keyboard map** and **Controller labels** buttons in the header open the key map and the controller button names. Both cards are in the README too.
-- The cards are inside the exe, so they work offline and on a fresh copy. They show the defaults even after you rebind keys.
+- **Gyro mode (F3):** the app now acts as a motion server (DSU, UDP port 26760) and turns the mouse into a tilting pad, for the tilt-puzzle shrines. Setup is in the README.
+- **Map zoom:** while the map is open (M), the scroll wheel zooms it.
+- **New reference cards:** the keyboard & mouse map and the controller layout are redrawn at high resolution. The header buttons open them, and they are embedded in the exe.
 
 
 
@@ -57,7 +58,7 @@ Reboot if the installer asks.
 
 
 
-Start the game, then press F8 to turn CemuPad on or off. It only reacts while the focused window is a game in Cemu. Click any key box in the app to rebind it. The two buttons at the top open the default key map and the controller labels.
+Start the game, then press F8 to turn CemuPad on or off. It only reacts while the focused window is a game in Cemu. Click any key box in the app to rebind it. The two buttons at the top open the default key map and the controller layout.
 
 
 
