@@ -105,6 +105,7 @@ class DsuServer:
         self.server_id = int(time.time()) & 0xFFFFFFFF
         self.counter = 0
         self.start_time = time.monotonic()
+        self.seen_requests = set()
 
     def set_motion(self, accel, gyro):
         self.accel, self.gyro = tuple(accel), tuple(gyro)
@@ -120,7 +121,12 @@ class DsuServer:
         self.sock, self.running = sock, True
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=self.stream, daemon=True).start()
+        self.log(f"DSU gyro server listening on UDP {PORT}")
         return True
+
+    def client_count(self):
+        with self.lock:
+            return len(self.clients)
 
     def stop(self):
         self.running = False
@@ -142,6 +148,12 @@ class DsuServer:
             if request is None:
                 continue
             event, body = request
+            key = (addr, event)
+            if key not in self.seen_requests:
+                self.seen_requests.add(key)
+                names = {EV_VERSION: "version", EV_PORTS: "ports", EV_DATA: "data"}
+                self.log(f"DSU request from {addr[0]}:{addr[1]}: "
+                         f"{names.get(event, hex(event))}")
             if event == EV_VERSION:
                 # uint16 version + 2 bytes padding, matching Cemu's 24-byte VersionResponse.
                 self.send(addr, EV_VERSION, struct.pack("<HH", VERSION, 0))
@@ -153,16 +165,24 @@ class DsuServer:
                         self.send(addr, EV_PORTS, pad_info() + b"\x01")
             elif event == EV_DATA:
                 with self.lock:
+                    new = addr not in self.clients
                     self.clients[addr] = time.monotonic()
+                if new:
+                    self.log(f"DSU client connected: {addr[0]}:{addr[1]}")
 
     def stream(self):
         step = 1.0 / SEND_HZ
         while self.running:
             now = time.monotonic()
+            dropped = []
             with self.lock:
-                self.clients = {a: t for a, t in self.clients.items()
-                                if now - t < CLIENT_TIMEOUT}
+                dropped = [a for a, t in self.clients.items()
+                           if now - t >= CLIENT_TIMEOUT]
+                for a in dropped:
+                    del self.clients[a]
                 targets = list(self.clients)
+            for addr in dropped:
+                self.log(f"DSU client disconnected: {addr[0]}:{addr[1]}")
             if targets:
                 self.counter = (self.counter + 1) & 0xFFFFFFFF
                 stamp = int((now - self.start_time) * 1_000_000)

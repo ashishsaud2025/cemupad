@@ -2,6 +2,7 @@ import atexit
 import ctypes
 import json
 import math
+import queue
 import sys
 import time
 import tkinter as tk
@@ -252,7 +253,8 @@ class App:
         self.gyro = self.was_f3 = False
         self.tilt = dsu.Tilt()
         self.gyro_time = 0.0
-        self.dsu = dsu.DsuServer(log=lambda text: self.log(text))
+        self.log_queue = queue.Queue()
+        self.dsu = dsu.DsuServer(log=self.queue_log)
         self.zoom_until = self.zoom_next = 0.0
         self.zoom_dir = 0
         self.map_window = None
@@ -690,6 +692,17 @@ class App:
             self.log("Mouse camera turned off with the mod.")
         self.save()
 
+    def queue_log(self, text):
+        """Thread-safe log from background threads; drained by the tick loop."""
+        self.log_queue.put(text)
+
+    def drain_logs(self):
+        while True:
+            try:
+                self.log(self.log_queue.get_nowait())
+            except queue.Empty:
+                return
+
     def log(self, text):
         self.log_box.config(state="normal")
         self.log_box.insert("end", text + "\n")
@@ -873,6 +886,7 @@ class App:
             self.pad.press_button(button=out)
 
     def tick(self):
+        self.drain_logs()
         f8 = down(F8)
         if f8 and not self.was_f8 and not self.sending:
             self.toggle()

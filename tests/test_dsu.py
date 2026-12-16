@@ -75,14 +75,74 @@ class ServerTest(unittest.TestCase):
         server = dsu.DsuServer(log=lambda *_: None)
         if not server.start():
             self.skipTest("port in use")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.settimeout(2)
             sock.sendto(client_packet(dsu.EV_DATA, b"\x00\x00" + bytes(6)), ("127.0.0.1", dsu.PORT))
             packet = sock.recv(1024)
             self.assertEqual(len(packet), 100)
             self.assertEqual(packet[:4], b"DSUS")
         finally:
+            sock.close()
+            server.stop()
+
+    def test_version_and_ports_requests_are_answered_and_logged(self):
+        messages = []
+        server = dsu.DsuServer(log=messages.append)
+        if not server.start():
+            self.skipTest("port in use")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(2)
+        try:
+            sock.sendto(client_packet(dsu.EV_VERSION), ("127.0.0.1", dsu.PORT))
+            reply, _ = sock.recvfrom(1024)
+            self.assertEqual(len(reply), 24)
+            self.assertEqual(struct.unpack_from("<HH", reply, 20), (dsu.VERSION, 0))
+            self.assertTrue(crc_ok(reply))
+            sock.sendto(client_packet(dsu.EV_PORTS, struct.pack("<i", 1) + b"\x00"),
+                        ("127.0.0.1", dsu.PORT))
+            reply, _ = sock.recvfrom(1024)
+            self.assertEqual(len(reply), 32)
+            payload = reply[20:]
+            self.assertEqual(len(payload), 12)
+            self.assertEqual(payload[0], 0)   # slot 0
+            self.assertEqual(payload[1], 2)   # connected
+            self.assertEqual(payload[11], 1)  # is_active
+            self.assertTrue(crc_ok(reply))
+            deadline = time.time() + 1
+            while not any("ports" in m for m in messages) and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(any("version" in m for m in messages))
+            self.assertTrue(any("ports" in m for m in messages))
+        finally:
+            sock.close()
+            server.stop()
+
+    def test_connect_and_disconnect_are_logged(self):
+        messages = []
+        server = dsu.DsuServer(log=messages.append)
+        if not server.start():
+            self.skipTest("port in use")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        old_timeout = dsu.CLIENT_TIMEOUT
+        try:
+            self.assertTrue(any("listening on UDP" in m for m in messages))
+            sock.sendto(client_packet(dsu.EV_DATA, b"\x00\x00" + bytes(6)),
+                        ("127.0.0.1", dsu.PORT))
+            deadline = time.time() + 1
+            while server.client_count() == 0 and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(server.client_count(), 1)
+            self.assertTrue(any("DSU client connected" in m for m in messages))
+            dsu.CLIENT_TIMEOUT = 0.05
+            deadline = time.time() + 1
+            while not any("disconnected" in m for m in messages) and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(any("DSU client disconnected" in m for m in messages))
+            self.assertEqual(server.client_count(), 0)
+        finally:
+            dsu.CLIENT_TIMEOUT = old_timeout
+            sock.close()
             server.stop()
 
 
