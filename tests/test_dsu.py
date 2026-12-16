@@ -27,11 +27,13 @@ def crc_ok(packet):
 class PacketTest(unittest.TestCase):
     def test_sizes_match_the_protocol(self):
         data = dsu.build_packet(1, dsu.EV_DATA, dsu.pad_data(1, (0, -1, 0), (0, 0, 0), 5))
-        info = dsu.build_packet(1, dsu.EV_PORTS, dsu.pad_info() + b"\x00")
+        version = dsu.build_packet(1, dsu.EV_VERSION, struct.pack("<HH", dsu.VERSION, 0))
+        info = dsu.build_packet(1, dsu.EV_PORTS, dsu.pad_info() + b"\x01")
         self.assertEqual(len(data), 100)
+        self.assertEqual(len(version), 24)
         self.assertEqual(len(info), 32)
         self.assertEqual(struct.unpack_from("<H", data, 6)[0], 84)
-        self.assertTrue(crc_ok(data) and crc_ok(info))
+        self.assertTrue(crc_ok(data) and crc_ok(info) and crc_ok(version))
 
     def test_motion_lands_at_the_end(self):
         data = dsu.build_packet(1, dsu.EV_DATA, dsu.pad_data(1, (0.1, -0.9, 0.2), (3, 0, -4), 9))

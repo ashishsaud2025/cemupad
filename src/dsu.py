@@ -143,12 +143,14 @@ class DsuServer:
                 continue
             event, body = request
             if event == EV_VERSION:
-                self.send(addr, EV_VERSION, struct.pack("<H", VERSION))
+                # uint16 version + 2 bytes padding, matching Cemu's 24-byte VersionResponse.
+                self.send(addr, EV_VERSION, struct.pack("<HH", VERSION, 0))
             elif event == EV_PORTS:
                 count = struct.unpack_from("<i", body)[0] if len(body) >= 4 else 0
                 for slot in body[4:4 + max(0, count)]:
                     if slot == 0:
-                        self.send(addr, EV_PORTS, pad_info() + b"\x00")
+                        # PadInfo (11 bytes) + is_active, matching Cemu's 32-byte PortInfo.
+                        self.send(addr, EV_PORTS, pad_info() + b"\x01")
             elif event == EV_DATA:
                 with self.lock:
                     self.clients[addr] = time.monotonic()
