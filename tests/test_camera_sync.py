@@ -36,6 +36,7 @@ class Var:
 def make_app(bridge, enabled=True, use_mod=True):
     app = pad_gui.App.__new__(pad_gui.App)
     app.bridge, app.enabled = bridge, enabled
+    app.gyro = False
     app.use_mod, app.toggle_at = Var(use_mod), float("-inf")
     app.logs = []
     app.log = app.logs.append
