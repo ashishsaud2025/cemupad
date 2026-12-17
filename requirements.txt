@@ -1,2 +1,3 @@
 vgamepad
 pynput
+PySide6-Essentials

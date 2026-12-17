@@ -8,7 +8,8 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 | File | Purpose |
 |---|---|
-| `src/pad_gui.py` | Main app: settings window, key rebinding, camera, weapon wheel scrolling |
+| `src/pad_gui.py` | Settings window (Qt): key rebinding, mod options, log tabs |
+| `src/engine.py` | Input loop on its own thread: keys, camera, weapon wheel scrolling, gyro |
 | `src/dsu.py` | Motion server that feeds the simulated gyro to Cemu (DSU protocol) |
 | `src/modbridge.py` | Loads the mouse camera mod into Cemu and talks to it |
 | `tools/pad.py` | Older console-only version with fixed keys (optional) |
@@ -25,7 +26,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 ## Requirements
 
 - Windows 10 or 11
-- Python 3.9 or newer with Tcl/Tk (the python.org installer includes it)
+- Python 3.9 or newer
 - Cemu (2.6 or Cemu Experimental if you use the mouse camera mod)
 - The ViGEmBus driver (installed with `vgamepad`)
 - Visual Studio 2022, only if you build the mod DLL yourself
