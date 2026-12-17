@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import pad_gui
+import engine
 
 
 class FakeBridge:
@@ -25,19 +25,11 @@ class FakeBridge:
         self.active = not self.active
 
 
-class Var:
-    def __init__(self, value):
-        self.value = value
-
-    def get(self):
-        return self.value
-
-
 def make_app(bridge, enabled=True, use_mod=True):
-    app = pad_gui.App.__new__(pad_gui.App)
+    app = engine.Engine.__new__(engine.Engine)
     app.bridge, app.enabled = bridge, enabled
     app.gyro = False
-    app.use_mod, app.toggle_at = Var(use_mod), float("-inf")
+    app.use_mod, app.toggle_at = use_mod, float("-inf")
     app.logs = []
     app.log = lambda text, source="app": app.logs.append(text)
     app.release = lambda: None
@@ -62,7 +54,7 @@ class CameraSyncTest(unittest.TestCase):
         clock = [0.0]
         bridge = FakeBridge(clock, active=False)
         app = make_app(bridge, enabled=True)
-        with mock.patch("pad_gui.time.monotonic", lambda: clock[0]):
+        with mock.patch("engine.time.monotonic", lambda: clock[0]):
             run_ticks(app, clock, 1.0, switch_at=0.2)
         self.assertFalse(bridge.active)
 
@@ -70,7 +62,7 @@ class CameraSyncTest(unittest.TestCase):
         clock = [0.0]
         bridge = FakeBridge(clock, active=False)
         app = make_app(bridge, enabled=True)
-        with mock.patch("pad_gui.time.monotonic", lambda: clock[0]):
+        with mock.patch("engine.time.monotonic", lambda: clock[0]):
             run_ticks(app, clock, 1.0)
         gaps = [later - earlier for earlier, later in zip(bridge.sent, bridge.sent[1:])]
         self.assertTrue(bridge.sent, "the camera should have been turned on")
@@ -80,7 +72,7 @@ class CameraSyncTest(unittest.TestCase):
         clock = [0.0]
         bridge = FakeBridge(clock, active=True)
         app = make_app(bridge, enabled=True, use_mod=False)
-        with mock.patch("pad_gui.time.monotonic", lambda: clock[0]):
+        with mock.patch("engine.time.monotonic", lambda: clock[0]):
             run_ticks(app, clock, 0.6)
         self.assertEqual(bridge.sent, [])
         self.assertTrue(bridge.active)

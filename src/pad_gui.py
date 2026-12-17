@@ -1,27 +1,18 @@
 import atexit
 import ctypes
-import json
-import math
 import queue
 import sys
-import time
 import tkinter as tk
 from tkinter import ttk
-from ctypes import wintypes
 from pathlib import Path
 
-import vgamepad as vg
-from pynput import mouse
-
+import engine
 import modbridge
-import camsync
-import dsu
+from engine import ACTIONS, key_name
 
 HERE = (Path(sys.executable).parent if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parent.parent)
-PROFILE = HERE / "keyboard.json"
-F8, F3, ESC = 0x77, 0x72, 0x1B
-LEGACY_CONFIG = HERE / "mousecam" / "mousecam_config.json"
+
 MAPS = [
     ("Keyboard & mouse", "CemuPad keyboard & mouse", "keyboard-mapping.png"),
     ("Controller layout", "CemuPad controller layout", "controller-labels.png"),
@@ -46,45 +37,6 @@ FIRST_PERSON = [
     ("fps_magne_offset_forward", "Forward offset", -5.0, 5.0, 0.05),
     ("fps_magne_offset_side", "Side offset", -5.0, 5.0, 0.05),
 ]
-MIN_TILT = 0.20
-# Map zoom: the wheel drives the right stick up/down while the map is open.
-MAP_ZOOM_PULSE = 0.12   # seconds the stick is held per wheel notch
-MAP_ZOOM_GAP = 0.05     # pause between notches
-MAP_ZOOM_INVERT = False  # set True if scrolling up zooms out in your game
-# Gyro mode (F3): the mouse tips a virtual pad, sent to Cemu as DSU motion.
-GYRO_DEG_PER_COUNT = 0.12   # degrees of tilt per mouse count; raise for a faster tilt
-GYRO_INVERT_PITCH = False   # mouse forward tips the pad's top away
-GYRO_INVERT_ROLL = False    # mouse right tips the pad's right side down
-
-B = vg.XUSB_BUTTON
-ACTIONS = {
-    "up": ("Move forward", None, ord("W")),
-    "down": ("Move back", None, ord("S")),
-    "left": ("Move left", None, ord("A")),
-    "right": ("Move right", None, ord("D")),
-    "a": ("Interact (A)", B.XUSB_GAMEPAD_B, ord("E")),
-    "b": ("Sprint / cancel (B)", B.XUSB_GAMEPAD_A, 0x10),
-    "x": ("Jump (X)", B.XUSB_GAMEPAD_Y, 0x20),
-    "y": ("Attack (Y)", B.XUSB_GAMEPAD_X, 0x01),
-    "zl": ("Lock-on (ZL)", "zl", 0x04),
-    "zl2": ("Shield (ZL)", "zl", ord("Q")),
-    "zr": ("Bow (ZR)", "zr", 0x02),
-    "arrows": ("Arrow wheel (hold)", None, 0x11),
-    "l": ("Use rune (L)", B.XUSB_GAMEPAD_LEFT_SHOULDER, ord("G")),
-    "r": ("Throw weapon (R)", B.XUSB_GAMEPAD_RIGHT_SHOULDER, ord("R")),
-    "plus": ("Inventory (+)", B.XUSB_GAMEPAD_START, 0x09),
-    "minus": ("Map (-)", B.XUSB_GAMEPAD_BACK, ord("M")),
-    "ls": ("Crouch (left stick click)", B.XUSB_GAMEPAD_LEFT_THUMB, ord("C")),
-    "rs": ("Scope (right stick click)", B.XUSB_GAMEPAD_RIGHT_THUMB, ord("V")),
-    "d1": ("D-pad up", B.XUSB_GAMEPAD_DPAD_UP, ord("1")),
-    "d2": ("D-pad down", B.XUSB_GAMEPAD_DPAD_DOWN, ord("2")),
-    "d3": ("D-pad left", B.XUSB_GAMEPAD_DPAD_LEFT, ord("3")),
-    "d4": ("D-pad right", B.XUSB_GAMEPAD_DPAD_RIGHT, ord("4")),
-}
-NAMES = {0: "(none)", 1: "Left click", 2: "Right click", 4: "Middle click",
-         5: "Mouse 4", 6: "Mouse 5", 8: "Backspace", 9: "Tab", 13: "Enter",
-         16: "Shift", 17: "Ctrl", 18: "Alt", 20: "Caps Lock", 32: "Space",
-         37: "Left arrow", 38: "Up arrow", 39: "Right arrow", 40: "Down arrow"}
 
 BG, HEADER, CARD, FIELD = "#12161b", "#161b21", "#1a2027", "#232a33"
 LINE, EDGE = "#2a323c", "#3a4452"
@@ -165,44 +117,6 @@ def style_menu(menu, width):
                         activeforeground=ON_ACCENT, bd=0, font=(UI, 10))
 
 
-user32 = ctypes.WinDLL("user32")
-kernel32 = ctypes.WinDLL("kernel32")
-user32.GetForegroundWindow.restype = wintypes.HWND
-user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-user32.CreateCursor.restype = wintypes.HANDLE
-user32.CreateCursor.argtypes = [wintypes.HINSTANCE] + [ctypes.c_int] * 4 + [ctypes.c_void_p] * 2
-user32.SetSystemCursor.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-kernel32.OpenProcess.restype = wintypes.HANDLE
-kernel32.QueryFullProcessImageNameW.argtypes = [
-    wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
-kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-
-
-def down(key):
-    return key != 0 and bool(user32.GetAsyncKeyState(key) & 0x8000)
-
-
-def key_name(key):
-    if key in NAMES:
-        return NAMES[key]
-    if 48 <= key <= 90:
-        return chr(key)
-    return f"Key {key}"
-
-
-def show_cursor():
-    user32.SystemParametersInfoW(0x57, 0, None, 0)
-
-
-def hide_cursor():
-    and_mask = (ctypes.c_ubyte * 128)(*[0xFF] * 128)
-    xor_mask = (ctypes.c_ubyte * 128)()
-    for cursor_id in (32512, 32513, 32649):
-        blank = user32.CreateCursor(None, 0, 0, 32, 32, and_mask, xor_mask)
-        user32.SetSystemCursor(blank, cursor_id)
-
 
 def asset(name):
     """Locate a file shipped in docs/, both from source and inside the onefile exe."""
@@ -210,72 +124,21 @@ def asset(name):
     return root / "docs" / name
 
 
-def game_window():
-    hwnd = user32.GetForegroundWindow()
-    title = ctypes.create_unicode_buffer(300)
-    user32.GetWindowTextW(hwnd, title, 300)
-    if "TitleId" not in title.value:
-        return None
-    pid = wintypes.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    handle = kernel32.OpenProcess(0x1000, False, pid.value)
-    if not handle:
-        return None
-    path = ctypes.create_unicode_buffer(520)
-    size = wintypes.DWORD(520)
-    ok = kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
-    kernel32.CloseHandle(handle)
-    return hwnd if ok and path.value.lower().endswith("\\cemu.exe") else None
-
-
 class App:
     def __init__(self, root):
         self.root = root
-        self.pad = vg.VX360Gamepad()
-        self.keys = {name: a[2] for name, a in ACTIONS.items()}
-        self.bridge = modbridge.Bridge(modbridge.find_dll(HERE))
-        sens, use_mod, auto = 35, True, False
-        saved = {}
-        try:
-            saved = json.loads(PROFILE.read_text())
-            self.keys.update({k: int(v) for k, v in saved["keys"].items() if k in ACTIONS})
-            sens = int(saved["sens"])
-            use_mod = bool(saved.get("mod", use_mod))
-            auto = bool(saved.get("auto_inject", auto))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            pass
-        self.load_mod_settings(saved)
-        self.auto_inject = tk.BooleanVar(value=auto)
-        self.seen_pid, self.auto_tried, self.poll_at = 0, False, 0.0
-        self.hidden = False
-        self.enabled = self.capturing = self.was_f8 = self.armed = self.sending = False
-        self.waiting = None
-        self.use_mod = tk.BooleanVar(value=use_mod)
-        self.notches, self.menu = 0, None
-        self.map_open, self.prev_held = False, set()
-        self.gyro = self.was_f3 = False
-        self.tilt = dsu.Tilt()
-        self.gyro_time = 0.0
-        self.gyro_log_at = 0.0
-        self.gyro_last_move = 0.0
-        self.gyro_moving = False
-        self.gyro_sum_x = self.gyro_sum_y = 0
-        self.log_queue = queue.Queue()
-        self.dsu = dsu.DsuServer(log=self.queue_log)
-        self.focused = False
-        self.last_mode = None
-        self.hide_at = 0.0
-        self.zoom_until = self.zoom_next = 0.0
-        self.zoom_dir = 0
+        self.engine = engine.Engine(HERE)
+        self.shown = None
         self.map_window = None
-        self.toggle_at = float("-inf")
-        self.vx = self.vy = self.last_time = 0.0
-        mouse.Listener(on_scroll=self.on_scroll).start()
+        self.layout_text = None
+        eng = self.engine
 
         root.title("Cemu Keyboard Controller")
         root.resizable(True, True)
         root.configure(bg=BG)
         self.buttons = {}
+        self.auto_inject = tk.BooleanVar(value=eng.auto_inject)
+        self.use_mod = tk.BooleanVar(value=eng.use_mod)
         self.setup_style()
         self.build_header()
         body = self.build_scroll_area()
@@ -285,14 +148,17 @@ class App:
         left.grid(row=0, column=0, sticky="nsew")
         right = tk.Frame(body, bg=BG)
         right.grid(row=0, column=1, sticky="nsew", padx=(20, 0))
-        self.build_bindings(left, sens)
+        self.build_bindings(left, eng.sens)
         self.build_setup(left)
         self.build_mod_panel(right)
-        self.refresh()
+        self.refresh(eng.status)
         self.fit_window()
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self.dsu.start()
-        self.tick()
+        eng.start()
+        self.pump()
+
+    def send_command(self, *message):
+        self.engine.command(*message)
 
     def build_scroll_area(self):
         area = tk.Frame(self.root, bg=BG)
@@ -348,6 +214,7 @@ class App:
                         bordercolor=LINE, lightcolor=FIELD, font=(UI, 9), padding=(8, 3))
         style.map("Log.TNotebook.Tab", background=[("selected", ACCENT)],
                   foreground=[("selected", ON_ACCENT)], lightcolor=[("selected", ACCENT)])
+
 
     def build_header(self):
         bar = tk.Frame(self.root, bg=HEADER)
@@ -421,7 +288,7 @@ class App:
         self.speed_label.config(text=str(value))
         if value != self.sens.get():
             self.sens.set(value)
-            self.save()
+            self.send_command("sens", value)
 
     def build_setup(self, parent):
         outer, inner = card(parent)
@@ -492,149 +359,6 @@ class App:
         window.bind("<Escape>", lambda _: window.destroy())
         window.focus_set()
 
-    def camera(self, dx, dy):
-        now = time.monotonic()
-        dt = min(0.05, max(0.001, now - self.last_time))
-        self.last_time = now
-        if dx * self.vx + dy * self.vy < 0:
-            self.vx = self.vy = 0.0
-        gain = self.sens.get() / 10000
-        self.vx += dx * gain
-        self.vy += dy * gain
-        left = math.hypot(self.vx, self.vy)
-        if left < 0.005:
-            self.vx = self.vy = 0.0
-            return 0.0, 0.0
-        if left > 0.4:
-            self.vx, self.vy = self.vx * 0.4 / left, self.vy * 0.4 / left
-            left = 0.4
-        size = MIN_TILT + (1 - MIN_TILT) * min(1.0, left / 0.04)
-        x, y = self.vx / left * size, self.vy / left * size
-        keep = max(0.0, left - dt) / left
-        self.vx, self.vy = self.vx * keep, self.vy * keep
-        return x, y
-
-    def on_scroll(self, x, y, dx, dy):
-        if self.capturing and dy:
-            step = -1 if dy > 0 else 1
-            self.notches = max(-20, min(20, self.notches + step))
-
-    def wheel(self, held):
-        now = time.monotonic()
-        # D-pad left is shields, or arrows while the bow is out
-        left = not held.isdisjoint(("arrows", "d3", "zl2"))
-        side = B.XUSB_GAMEPAD_DPAD_LEFT if left else B.XUSB_GAMEPAD_DPAD_RIGHT
-        if self.notches and self.menu not in (None, side):
-            self.menu = None  # let go for one frame before opening the other side
-            return None
-        if self.menu is None:
-            if not self.notches:
-                return None
-            self.menu = side
-            self.next_step = now + 0.3
-            self.pulse_end = 0
-            self.close_at = now + 0.9
-        if self.notches and now >= self.next_step:
-            self.direction = 1 if self.notches > 0 else -1
-            self.notches -= self.direction
-            self.pulse_end = now + 0.08
-            self.next_step = now + 0.16
-            self.close_at = now + 0.6
-        if not self.notches and now > self.close_at:
-            self.menu = None
-            return None
-        self.pad.press_button(button=self.menu)
-        return self.direction if now < self.pulse_end else 0
-
-    def set_gyro(self, on):
-        if on == self.gyro:
-            return
-        self.gyro = on
-        self.tilt.reset()
-        self.dsu.set_motion(*self.tilt.motion())
-        self.gyro_time = time.monotonic()
-        self.gyro_log_at = 0.0
-        self.gyro_last_move = 0.0
-        self.gyro_moving = False
-        self.gyro_sum_x = self.gyro_sum_y = 0
-        if on:
-            clients = self.dsu.client_count()
-            self.log(f"Gyro Started, Taking Inputs (DSU clients: {clients})", "dsu")
-            if not self.dsu.running:
-                self.log("Gyro: DSU server is NOT running "
-                         "(could not bind UDP port 26760)", "dsu")
-            elif not clients:
-                self.log("Gyro: no DSU client connected yet — add DSUController "
-                         "127.0.0.1:26760 in Cemu with Use motion ticked, then "
-                         "restart Cemu while CemuPad is running", "dsu")
-        else:
-            self.log("Gyro Stopped", "dsu")
-        self.refresh()
-
-    def drive_gyro(self, dx, dy):
-        now = time.monotonic()
-        dt = min(0.05, max(0.001, now - self.gyro_time))
-        self.gyro_time = now
-        pitch = dy * GYRO_DEG_PER_COUNT * (-1 if GYRO_INVERT_PITCH else 1)
-        roll = -dx * GYRO_DEG_PER_COUNT * (-1 if GYRO_INVERT_ROLL else 1)
-        self.tilt.move(pitch, roll, dt)
-        accel, gyro = self.tilt.motion()
-        self.dsu.set_motion(accel, gyro)
-        self.gyro_sum_x += dx
-        self.gyro_sum_y += dy
-        if dx or dy:
-            self.gyro_last_move = now
-            self.gyro_moving = True
-        if self.gyro_moving and now - self.gyro_last_move > 0.4:
-            self.gyro_moving = False
-            self.gyro_sum_x = self.gyro_sum_y = 0
-            self.log(f"Gyro Inputs: idle \u2014 tilt="
-                     f"({self.tilt.pitch:+.1f}, {self.tilt.roll:+.1f})\u00b0 "
-                     f"clients={self.dsu.client_count()}", "dsu")
-        elif self.gyro_moving and now - self.gyro_log_at >= 0.3:
-            self.gyro_log_at = now
-            self.log(
-                f"Gyro Inputs: (dx={self.gyro_sum_x:+d}, dy={self.gyro_sum_y:+d}) "
-                f"tilt=({self.tilt.pitch:+.1f}, {self.tilt.roll:+.1f})\u00b0 "
-                f"gyro=({gyro[0]:+.1f}, {gyro[1]:+.1f}, {gyro[2]:+.1f})\u00b0/s "
-                f"accel=({accel[0]:+.2f}, {accel[1]:+.2f}, {accel[2]:+.2f}) "
-                f"clients={self.dsu.client_count()}", "dsu")
-            self.gyro_sum_x = self.gyro_sum_y = 0
-
-    def track_map(self, held):
-        """Follow whether the in-game map is open, from the keys pressed."""
-        new = held - self.prev_held
-        self.prev_held = set(held)
-        if "minus" in new:
-            self.map_open = not self.map_open
-        elif self.map_open and not new.isdisjoint(("b", "plus")):
-            self.map_open = False
-
-    def map_zoom(self):
-        """Right stick Y for the map: each wheel notch is one short push."""
-        now = time.monotonic()
-        if self.notches and now >= max(self.zoom_until, self.zoom_next):
-            # wheel up (negative notches) zooms in
-            self.zoom_dir = 1 if self.notches < 0 else -1
-            if MAP_ZOOM_INVERT:
-                self.zoom_dir = -self.zoom_dir
-            self.notches += 1 if self.notches < 0 else -1
-            self.zoom_until = now + MAP_ZOOM_PULSE
-            self.zoom_next = self.zoom_until + MAP_ZOOM_GAP
-        return float(self.zoom_dir) if now < self.zoom_until else 0.0
-
-    def load_mod_settings(self, saved):
-        settings = dict(modbridge.DEFAULTS)
-        try:
-            old = json.loads(LEGACY_CONFIG.read_text())
-            settings.update({k: old[k] for k in settings if k in old})
-        except (OSError, ValueError, TypeError):
-            pass
-        stored = saved.get("mod_settings")
-        if isinstance(stored, dict):
-            settings.update({k: stored[k] for k in settings if k in stored})
-        self.bridge.settings = settings
-
     def build_mod_panel(self, parent):
         outer, panel = card(parent)
         outer.pack(fill="both", expand=True)
@@ -648,7 +372,7 @@ class App:
         row.pack(fill="x")
         self.inject_button = flat_button(row, "Inject", self.inject_clicked, primary=True)
         self.inject_button.pack(side="left", fill="x", expand=True, padx=(0, 4))
-        flat_button(row, "Rescan", lambda: self.bridge.request("req_reset")
+        flat_button(row, "Rescan", lambda: self.send_command("rescan")
                     ).pack(side="left", fill="x", expand=True, padx=(4, 0))
         self.admin_button = flat_button(panel, "Restart as administrator",
                                         modbridge.restart_as_admin)
@@ -656,9 +380,9 @@ class App:
 
         section(panel, "Options", top=12)
         check(panel, "Use the mod for the camera", self.use_mod, self.mod_toggled)
-        check(panel, "Inject when Cemu starts", self.auto_inject, self.save)
+        check(panel, "Inject when Cemu starts", self.auto_inject, self.auto_inject_changed)
         self.mod_vars = {}
-        settings = self.bridge.settings
+        settings = self.engine.bridge.settings
         for name, label in CHECKS:
             var = tk.BooleanVar(value=bool(settings[name]))
             check(panel, label, var)
@@ -699,7 +423,7 @@ class App:
         var.trace_add("write", lambda *_: self.mod_changed(name))
 
     def slider(self, parent, name, label, low, high, step):
-        var = tk.DoubleVar(value=float(self.bridge.settings[name]))
+        var = tk.DoubleVar(value=float(self.engine.bridge.settings[name]))
         places = 2 if step < 0.1 else 1
         head = tk.Frame(parent, bg=CARD)
         head.pack(fill="x", pady=(6, 0))
@@ -728,38 +452,36 @@ class App:
         self.root.after_idle(self.layout)
 
     def speed_chosen(self, choice):
-        self.bridge.settings["magnesis_speed_mode"] = SPEEDS.index(choice)
-        self.bridge.push()
-        self.save()
+        self.send_command("speed", SPEEDS.index(choice))
 
     def mod_changed(self, name):
         try:
             value = self.mod_vars[name].get()
         except tk.TclError:
             return
-        self.bridge.settings[name] = value
-        self.bridge.push()
-        if name == "cemu_experimental":
-            self.bridge.request("req_reset")
-        self.save()
+        self.send_command("setting", name, value)
 
     def mod_toggled(self):
-        self.release()
-        if not self.use_mod.get() and self.bridge.camera_active():
-            self.bridge.request("req_toggle")
-            self.log("Mouse camera turned off with the mod.", "mod")
-        self.save()
+        self.send_command("use_mod", self.use_mod.get())
 
-    def queue_log(self, text):
-        """Thread-safe log from background threads; drained by the tick loop."""
-        self.log_queue.put(text)
+    def auto_inject_changed(self):
+        self.send_command("auto_inject", self.auto_inject.get())
 
-    def drain_logs(self):
-        while True:
-            try:
-                self.log(self.log_queue.get_nowait(), "dsu")
-            except queue.Empty:
-                return
+    def inject_clicked(self):
+        self.send_command("inject_clicked")
+
+    def change(self, name):
+        self.buttons[name].config(text="Press a key", bg=ACCENT, fg=ON_ACCENT)
+        self.send_command("rebind", name)
+
+    def reset_keys(self):
+        self.send_command("reset_keys")
+
+    def send(self):
+        self.send_command("send", self.bindable[self.choice.get()])
+
+    def toggle(self):
+        self.send_command("toggle")
 
     def log(self, text, source="app"):
         """Add a line to the All tab and to the tab for its source."""
@@ -770,291 +492,59 @@ class App:
             box.see("end")
             box.config(state="disabled")
 
-    def do_inject(self):
-        error = self.bridge.inject()
-        if error == "denied":
-            self.log("Access denied. Cemu is probably running as administrator.", "mod")
-            self.admin_button.pack(pady=2, after=self.admin_row)
-        elif error:
-            self.log(error, "mod")
-        else:
-            self.log("Injected. Waiting for the camera.", "mod")
+    def pump(self):
+        """Every 50 ms: show new log lines and redraw if the engine published news."""
+        for _ in range(200):
+            try:
+                kind, source, text = self.engine.events.get_nowait()
+            except queue.Empty:
+                break
+            self.log(text, source if source in self.log_boxes else "app")
+        status = self.engine.status
+        if status is not self.shown:
+            self.refresh(status)
+        self.root.after(50, self.pump)
 
-    def inject_clicked(self):
-        if self.bridge.loaded:
-            self.log("Ejected." if self.bridge.eject() else "Could not eject.", "mod")
-        else:
-            self.do_inject()
-        self.poll()
-
-    def poll(self):
-        pid = self.bridge.refresh()
-        if pid != self.seen_pid:
-            self.seen_pid, self.auto_tried = pid, False
-            self.admin_button.pack_forget()
-        if (pid and self.auto_inject.get() and not self.bridge.loaded
-                and not self.auto_tried and self.bridge.dll):
-            self.auto_tried = True
-            self.do_inject()
-        for line in self.bridge.messages():
-            self.log(line, "mod")
-        state = self.bridge.state()
-        if self.bridge.dll is None:
-            text = "botw-mousecam-rewrite.dll not found.\nPut it in the mousecam folder."
-        elif not state["cemu"]:
-            text = "Cemu: not running"
-        elif not state["loaded"]:
-            text = "Cemu: running\nMod: not loaded"
-        else:
-            text = "\n".join([
-                "Cemu: running",
-                "Mod: loaded",
-                "Camera: " + ("found" if state["camera"] else "searching"),
-                "Menus: " + ("found" if state["menu"] else "not found, open and close a menu"),
-                "Mouse camera: " + ("on" if state["active"] else "off"),
-            ])
-        if self.bridge.dll is None:
-            dot, summary = RED, "Mod DLL missing"
-        elif not state["cemu"]:
-            dot, summary = AMBER, "Cemu not running"
-        elif not state["loaded"]:
-            dot, summary = AMBER, "Cemu running \u00b7 mod not loaded"
-        else:
-            dot, summary = GREEN, "Cemu running \u00b7 mod loaded"
-        self.pill_dot.config(fg=dot)
-        self.pill_text.config(text=summary)
-        self.mod_status.config(text=text)
-        self.inject_button.config(text="Eject" if state["loaded"] else "Inject")
-        self.root.after_idle(self.layout)
-
-    def refresh(self):
+    def refresh(self, status):
+        self.shown = status
         for name, button in self.buttons.items():
-            button.config(text=key_name(self.keys[name]), bg=FIELD, fg=TEXT)
-        if self.enabled and self.gyro:
+            if status["waiting"] == name:
+                button.config(text="Press a key", bg=ACCENT, fg=ON_ACCENT)
+            else:
+                button.config(text=key_name(status["keys"][name]), bg=FIELD, fg=TEXT)
+        if status["enabled"] and status["gyro"]:
             self.status.config(text="Gyro mode  \u00b7  F3 to leave", bg=GREEN,
                                activebackground=GREEN)
-        elif self.enabled:
+        elif status["enabled"]:
             self.status.config(text="Controller ON  \u00b7  F8 to turn off", bg=GREEN,
                                activebackground=GREEN)
         else:
             self.status.config(text="Controller OFF  \u00b7  F8 to turn on", bg=ACCENT,
                                activebackground=ACCENT_HI)
-
-    def save(self):
-        try:
-            PROFILE.write_text(json.dumps({
-                "keys": self.keys, "sens": self.sens.get(), "mod": self.use_mod.get(),
-                "auto_inject": self.auto_inject.get(),
-                "mod_settings": self.bridge.settings}))
-        except OSError:
+        dots = {"red": RED, "amber": AMBER, "green": GREEN}
+        self.pill_dot.config(fg=dots[status["dot"]])
+        self.pill_text.config(text=status["summary"])
+        self.mod_status.config(text=status["mod_text"])
+        self.inject_button.config(text=status["inject_label"])
+        if status["need_admin"]:
+            self.admin_button.pack(pady=2, after=self.admin_row)
+        else:
+            self.admin_button.pack_forget()
+        if status["save_failed"]:
             self.root.title("Could not save keyboard.json")
-
-    def toggle(self):
-        self.enabled = not self.enabled
-        self.log("Controller ON" if self.enabled else "Controller OFF")
-        if not self.enabled:
-            self.set_gyro(False)
-        if self.enabled:
-            self.inject_for_camera()
-        self.refresh()
-
-    def inject_for_camera(self):
-        if not self.use_mod.get() or self.bridge.loaded:
-            return
-        self.poll()
-        if not self.bridge.loaded:
-            self.do_inject()
-
-    def sync_camera(self):
-        now = time.monotonic()
-        if camsync.camera_request(self.enabled and not self.gyro, self.use_mod.get(),
-                                  self.bridge.state(),
-                                  now, self.toggle_at):
-            self.bridge.request("req_toggle")
-            self.toggle_at = now
-
-    def change(self, name):
-        self.refresh()
-        self.waiting, self.armed = name, False
-        self.buttons[name].config(text="Press a key", bg=ACCENT, fg=ON_ACCENT)
-
-    def reset_keys(self):
-        self.keys = {name: a[2] for name, a in ACTIONS.items()}
-        self.save()
-        self.refresh()
-
-    def listen(self):
-        pressed = [k for k in range(1, 256) if down(k)]
-        if not self.armed:
-            self.armed = not pressed
-            return
-        if not pressed:
-            return
-        key = min(pressed)
-        if key not in (ESC, F8, F3):
-            for other in self.keys:
-                if self.keys[other] == key:
-                    self.keys[other] = 0
-            self.keys[self.waiting] = key
-            self.save()
-        self.waiting = None
-        self.refresh()
-
-    def release(self):
-        self.pad.reset()
-        self.pad.update()
-        self.notches, self.menu = 0, None
-        self.map_open, self.prev_held, self.zoom_dir = False, set(), 0
-        self.set_gyro(False)
-        self.vx = self.vy = 0.0
-        if self.capturing:
-            show_cursor()
-            self.capturing = self.hidden = False
-
-    def send(self):
-        if self.sending:
-            return
-        self.sending, self.enabled = True, False
-        self.release()
-        self.refresh()
-        target = self.bindable[self.choice.get()]
-
-        def press():
-            if isinstance(target, tuple):
-                side, way = target
-                x, y = {"up": (0, 1), "down": (0, -1),
-                        "left": (-1, 0), "right": (1, 0)}[way]
-                stick = (self.pad.left_joystick_float if side == "Left"
-                         else self.pad.right_joystick_float)
-                stick(x, y)
-            else:
-                self.output(ACTIONS[target][1])
-            self.pad.update()
-            self.root.after(500, done)
-
-        def done():
-            self.release()
-            self.sending = False
-
-        self.root.after(4000, press)
-
-    def output(self, out):
-        if out == "zl":
-            self.pad.left_trigger_float(1.0)
-        elif out == "zr":
-            self.pad.right_trigger_float(1.0)
-        else:
-            self.pad.press_button(button=out)
-
-    def tick(self):
-        self.drain_logs()
-        f8 = down(F8)
-        if f8 and not self.was_f8 and not self.sending:
-            self.log("F8 pressed")
-            self.toggle()
-        self.was_f8 = f8
-        f3 = down(F3)
-        if f3 and not self.was_f3:
-            self.log("F3 pressed", "dsu")
-            if self.sending or self.waiting:
-                self.log("Gyro toggle ignored while binding or sending", "dsu")
-            elif not self.enabled:
-                self.log("Gyro toggle ignored: controller is OFF (press F8 first)", "dsu")
-            else:
-                self.set_gyro(not self.gyro)
-        self.was_f3 = f3
-        if self.waiting:
-            self.listen()
-        if time.monotonic() >= self.poll_at:
-            self.poll_at = time.monotonic() + 1.0
-            self.poll()
-        self.sync_camera()
-        hwnd = (game_window() if self.enabled and not self.waiting and not self.sending
-                else None)
-        if hwnd:
-            if not self.focused:
-                self.focused = True
-                self.log("Cemu focused: taking inputs")
-            self.play(hwnd)
-        else:
-            if self.focused:
-                self.focused = False
-                self.log("Cemu not focused: inputs paused")
-            if self.capturing:
-                self.release()
-        self.root.after(15, self.tick)
-
-    def play(self, hwnd):
-        rect = wintypes.RECT()
-        user32.GetWindowRect(hwnd, ctypes.byref(rect))
-        cx, cy = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
-        point = wintypes.POINT()
-        user32.GetCursorPos(ctypes.byref(point))
-        dx, dy = (point.x - cx, point.y - cy) if self.capturing else (0, 0)
-        mod = self.use_mod.get() and self.bridge.camera_active() and not self.gyro
-        self.capturing = True
-        now = time.monotonic()
-        if mod:
-            self.hidden = False
-        else:
-            if not self.hidden or now >= self.hide_at:
-                hide_cursor()
-                self.hidden = True
-                self.hide_at = now + 0.2
-            user32.SetCursorPos(cx, cy)
-        mode = ("gyro" if self.gyro else "map zoom" if self.map_open
-                else "mouse camera (mod)" if mod else "mouse camera")
-        if mode != self.last_mode:
-            self.last_mode = mode
-            self.log(f"Input mode: {mode}")
-
-        held = {name for name, key in self.keys.items() if down(key)}
-        self.pad.reset()
-        for name in held:
-            if ACTIONS[name][1] is not None:
-                self.output(ACTIONS[name][1])
-        x = ("right" in held) - ("left" in held)
-        y = ("up" in held) - ("down" in held)
-        scale = 0.707 if x and y else 1.0
-        self.pad.left_joystick_float(x * scale, y * scale)
-
-        self.track_map(held)
-        if self.gyro:
-            # the mouse tips the virtual pad instead of turning the camera
-            self.menu, self.notches, self.vx, self.vy = None, 0, 0.0, 0.0
-            self.pad.right_joystick_float(0.0, 0.0)
-            self.pad.update()
-            self.drive_gyro(dx, dy)
-            return
-        if self.map_open:
-            # wheel zooms the map; the mouse must not nudge the stick here
-            self.menu = None
-            self.vx = self.vy = 0.0
-            self.pad.right_joystick_float(0.0, self.map_zoom())
-            self.pad.update()
-            return
-        flick = self.wheel(held)
-        if flick is None and mod:
-            self.pad.right_joystick_float(0.0, 0.0)
-        elif flick is None:
-            self.pad.right_joystick_float(*self.camera(dx, -dy))
-        else:
-            self.pad.right_joystick_float(float(flick), 0.0)
-        self.pad.update()
+        if status["mod_text"] != self.layout_text:
+            self.layout_text = status["mod_text"]
+            self.root.after_idle(self.layout)
 
     def close(self):
-        self.release()
-        self.dsu.stop()
-        self.save()
-        if self.bridge.loaded:
-            self.bridge.eject()
+        self.engine.stop()
         self.root.destroy()
 
 
 if __name__ == "__main__":
-    user32.SetProcessDPIAware()
+    ctypes.WinDLL("user32").SetProcessDPIAware()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
-    show_cursor()
-    atexit.register(show_cursor)
+    engine.show_cursor()
+    atexit.register(engine.show_cursor)
     App(tk.Tk())
     tk.mainloop()
