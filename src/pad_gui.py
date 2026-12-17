@@ -255,6 +255,7 @@ class App:
         self.gyro_time = 0.0
         self.log_queue = queue.Queue()
         self.dsu = dsu.DsuServer(log=self.queue_log)
+        self.hide_at = 0.0
         self.zoom_until = self.zoom_next = 0.0
         self.zoom_dir = 0
         self.map_window = None
@@ -917,12 +918,14 @@ class App:
         dx, dy = (point.x - cx, point.y - cy) if self.capturing else (0, 0)
         mod = self.use_mod.get() and self.bridge.camera_active() and not self.gyro
         self.capturing = True
+        now = time.monotonic()
         if mod:
             self.hidden = False
         else:
-            if not self.hidden:
+            if not self.hidden or now >= self.hide_at:
                 hide_cursor()
                 self.hidden = True
+                self.hide_at = now + 0.2
             user32.SetCursorPos(cx, cy)
 
         held = {name for name, key in self.keys.items() if down(key)}
