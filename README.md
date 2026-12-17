@@ -43,6 +43,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
    ```
 
    Accept the ViGEmBus driver prompt if it appears. If Cemu can't see the controller later, install ViGEmBus manually and reboot.
+3. Start the app (see **Run** below), click **Controller profile**, pick the folder that contains `Cemu.exe` and press **Install**. CemuPad writes and loads its controller profiles in Cemu; see **Set up Cemu (one time)** for the details and the manual alternative.
 
 ## Run
 
