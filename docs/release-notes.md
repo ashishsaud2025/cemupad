@@ -2,6 +2,14 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 
 
+## What's new in v0.9.1
+
+
+
+- **App icon:** CemuPad now shows its gamepad icon on the window, in the Windows taskbar and on the exe.
+
+
+
 ## What's new in v0.9
 
 
