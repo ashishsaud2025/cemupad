@@ -2,6 +2,17 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 
 
+## What's new in v0.10
+
+
+
+- **Controller profile button:** under **Map inputs in Cemu**, click **Controller profile**, pick the folder that contains `Cemu.exe` and press **Install**. CemuPad writes its controller profiles into Cemu's `controllerProfiles` folder, loads `CemuPad` as Controller 1 (Xbox 360 pad plus the DSU gyro source), backs up the old files and adds the DSU entry to `settings.xml` if missing.
+- **Two profiles:** `CemuPad` (Xbox 360 pad and DSU gyro) and `CemuPad No Gyro` (Xbox 360 pad only). CemuPad cannot install profiles while Cemu is running.
+- **Profile install logs:** every step (folders checked, files written, backups, settings changes, errors) is shown in the **All** and **App** log tabs.
+- **README:** documents where Cemu keeps its profiles (`%APPDATA%\Cemu`) and the new install step.
+
+
+
 ## What's new in v0.9.1
 
 
@@ -56,11 +67,13 @@ Reboot if the installer asks.
 
 
 
-1. In Cemu go to Options > Input settings. Add a controller profile, pick the virtual Xbox 360 controller as the API and set it as Controller 1.
+1. In CemuPad click **Controller profile**, pick the folder that contains `Cemu.exe` and press **Install**. Close Cemu first if it is running, then start Cemu after installing.
 
-2. In CemuPad choose an input in the dropdown and press Send. Within 4 seconds, click the matching field in Cemu.
+2. To set it up by hand instead: in Cemu go to Options > Input settings. Add a controller profile, pick the virtual Xbox 360 controller as the API and set it as Controller 1.
 
-3. Repeat for every button, ZL, ZR and all eight stick directions, then save the profile in Cemu.
+3. In CemuPad choose an input in the dropdown and press Send. Within 4 seconds, click the matching field in Cemu.
+
+4. Repeat for every button, ZL, ZR and all eight stick directions, then save the profile in Cemu.
 
 
 
