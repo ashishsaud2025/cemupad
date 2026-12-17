@@ -902,7 +902,8 @@ class App:
             self.poll_at = time.monotonic() + 1.0
             self.poll()
         self.sync_camera()
-        hwnd = game_window() if self.enabled and not self.waiting else None
+        hwnd = (game_window() if self.enabled and not self.waiting and not self.sending
+                else None)
         if hwnd:
             self.play(hwnd)
         elif self.capturing:
