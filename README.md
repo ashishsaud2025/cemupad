@@ -17,6 +17,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 | `scripts/build_mod.bat` | Builds the mod DLL from `third_party` |
 | `scripts/release.bat` | Run `scripts\release.bat v0.5` from the repo root: builds the exe and the DLL, zips them into `release/` and publishes a GitHub release |
 | `docs/release-notes.md` | Notes attached to each release |
+| `docs/cemupad.png`, `docs/cemupad-log-window.png` | Screenshots used in this README |
 | `docs/keyboard-mapping.png`, `docs/controller-labels.png` | Reference cards, also shown by the app |
 | `third_party/` | Source of the mouse camera mod, with its own licence |
 | `tools/` | Scripts used to search Cemu's memory for the camera |
@@ -97,6 +98,12 @@ While aiming (right click held), the wheel changes bows. Hold Ctrl as well to ch
 ![Controller button names](docs/controller-labels.png)
 
 The **Keyboard & mouse** and **Controller layout** buttons in the app open these two cards. They show the defaults, so they may differ from keys you have rebound.
+
+### Log
+
+The panel at the bottom of the window shows what the app is doing. The tabs split it into **All**, **App**, **Camera mod** and **DSU gyro**.
+
+![The CemuPad log tabs](docs/cemupad-log-window.png)
 
 ## Gyro for shrines (optional)
 
