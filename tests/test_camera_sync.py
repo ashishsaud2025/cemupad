@@ -39,7 +39,7 @@ def make_app(bridge, enabled=True, use_mod=True):
     app.gyro = False
     app.use_mod, app.toggle_at = Var(use_mod), float("-inf")
     app.logs = []
-    app.log = app.logs.append
+    app.log = lambda text, source="app": app.logs.append(text)
     app.release = lambda: None
     app.save = lambda: None
     app.poll = lambda: None

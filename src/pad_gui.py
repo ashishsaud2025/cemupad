@@ -154,6 +154,9 @@ def check(parent, text, variable, command=None):
     return box
 
 
+LOG_TABS = (("all", "All"), ("app", "App"), ("mod", "Camera mod"), ("dsu", "DSU gyro"))
+
+
 def style_menu(menu, width):
     menu.config(bg=FIELD, fg=TEXT, activebackground=EDGE, activeforeground=TEXT,
                 relief="flat", bd=0, highlightthickness=1, highlightbackground=EDGE,
@@ -320,7 +323,7 @@ class App:
     def scroll_page(self, event):
         if (self.map_window is not None and event.widget.winfo_toplevel() is self.map_window):
             return
-        if event.widget is not self.log_box and event.delta:
+        if event.widget not in self.log_boxes.values() and event.delta:
             self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def fit_window(self):
@@ -339,6 +342,12 @@ class App:
         style.configure("Card.Horizontal.TScale", background=ACCENT, troughcolor=LINE,
                         bordercolor=CARD, lightcolor=ACCENT, darkcolor=ACCENT)
         style.map("Card.Horizontal.TScale", background=[("active", ACCENT_HI)])
+        style.configure("Log.TNotebook", background=CARD, borderwidth=0,
+                        bordercolor=LINE, lightcolor=LINE, darkcolor=LINE, tabmargins=0)
+        style.configure("Log.TNotebook.Tab", background=FIELD, foreground=MUTED,
+                        bordercolor=LINE, lightcolor=FIELD, font=(UI, 9), padding=(8, 3))
+        style.map("Log.TNotebook.Tab", background=[("selected", ACCENT)],
+                  foreground=[("selected", ON_ACCENT)], lightcolor=[("selected", ACCENT)])
 
     def build_header(self):
         bar = tk.Frame(self.root, bg=HEADER)
@@ -550,16 +559,16 @@ class App:
         self.gyro_sum_x = self.gyro_sum_y = 0
         if on:
             clients = self.dsu.client_count()
-            self.log(f"Gyro Started, Taking Inputs (DSU clients: {clients})")
+            self.log(f"Gyro Started, Taking Inputs (DSU clients: {clients})", "dsu")
             if not self.dsu.running:
                 self.log("Gyro: DSU server is NOT running "
-                         "(could not bind UDP port 26760)")
+                         "(could not bind UDP port 26760)", "dsu")
             elif not clients:
                 self.log("Gyro: no DSU client connected yet — add DSUController "
                          "127.0.0.1:26760 in Cemu with Use motion ticked, then "
-                         "restart Cemu while CemuPad is running")
+                         "restart Cemu while CemuPad is running", "dsu")
         else:
-            self.log("Gyro Stopped")
+            self.log("Gyro Stopped", "dsu")
         self.refresh()
 
     def drive_gyro(self, dx, dy):
@@ -581,7 +590,7 @@ class App:
             self.gyro_sum_x = self.gyro_sum_y = 0
             self.log(f"Gyro Inputs: idle \u2014 tilt="
                      f"({self.tilt.pitch:+.1f}, {self.tilt.roll:+.1f})\u00b0 "
-                     f"clients={self.dsu.client_count()}")
+                     f"clients={self.dsu.client_count()}", "dsu")
         elif self.gyro_moving and now - self.gyro_log_at >= 0.3:
             self.gyro_log_at = now
             self.log(
@@ -589,7 +598,7 @@ class App:
                 f"tilt=({self.tilt.pitch:+.1f}, {self.tilt.roll:+.1f})\u00b0 "
                 f"gyro=({gyro[0]:+.1f}, {gyro[1]:+.1f}, {gyro[2]:+.1f})\u00b0/s "
                 f"accel=({accel[0]:+.2f}, {accel[1]:+.2f}, {accel[2]:+.2f}) "
-                f"clients={self.dsu.client_count()}")
+                f"clients={self.dsu.client_count()}", "dsu")
             self.gyro_sum_x = self.gyro_sum_y = 0
 
     def track_map(self, held):
@@ -675,10 +684,15 @@ class App:
         style_menu(menu, 10)
         menu.pack(side="right")
 
-        self.log_box = tk.Text(panel, height=12, width=40, wrap="word", state="disabled",
-                               bg="#0e1216", fg=MUTED, font=(MONO, 9), relief="flat",
-                               highlightthickness=1, highlightbackground=LINE, padx=10, pady=8)
-        self.log_box.pack(fill="x", pady=(12, 0))
+        tabs = ttk.Notebook(panel, style="Log.TNotebook")
+        tabs.pack(fill="x", pady=(12, 0))
+        self.log_boxes = {}
+        for name, title in LOG_TABS:
+            box = tk.Text(tabs, height=12, width=40, wrap="word", state="disabled",
+                          bg="#0e1216", fg=MUTED, font=(MONO, 9), relief="flat",
+                          highlightthickness=1, highlightbackground=LINE, padx=10, pady=8)
+            tabs.add(box, text=title)
+            self.log_boxes[name] = box
 
     def watch(self, name, var):
         self.mod_vars[name] = var
@@ -733,7 +747,7 @@ class App:
         self.release()
         if not self.use_mod.get() and self.bridge.camera_active():
             self.bridge.request("req_toggle")
-            self.log("Mouse camera turned off with the mod.")
+            self.log("Mouse camera turned off with the mod.", "mod")
         self.save()
 
     def queue_log(self, text):
@@ -743,30 +757,32 @@ class App:
     def drain_logs(self):
         while True:
             try:
-                self.log(self.log_queue.get_nowait())
+                self.log(self.log_queue.get_nowait(), "dsu")
             except queue.Empty:
                 return
 
-    def log(self, text):
-        self.log_box.config(state="normal")
-        self.log_box.insert("end", text + "\n")
-        self.log_box.delete("1.0", "end - 201 lines")
-        self.log_box.see("end")
-        self.log_box.config(state="disabled")
+    def log(self, text, source="app"):
+        """Add a line to the All tab and to the tab for its source."""
+        for box in (self.log_boxes["all"], self.log_boxes[source]):
+            box.config(state="normal")
+            box.insert("end", text + "\n")
+            box.delete("1.0", "end - 201 lines")
+            box.see("end")
+            box.config(state="disabled")
 
     def do_inject(self):
         error = self.bridge.inject()
         if error == "denied":
-            self.log("Access denied. Cemu is probably running as administrator.")
+            self.log("Access denied. Cemu is probably running as administrator.", "mod")
             self.admin_button.pack(pady=2, after=self.admin_row)
         elif error:
-            self.log(error)
+            self.log(error, "mod")
         else:
-            self.log("Injected. Waiting for the camera.")
+            self.log("Injected. Waiting for the camera.", "mod")
 
     def inject_clicked(self):
         if self.bridge.loaded:
-            self.log("Ejected." if self.bridge.eject() else "Could not eject.")
+            self.log("Ejected." if self.bridge.eject() else "Could not eject.", "mod")
         else:
             self.do_inject()
         self.poll()
@@ -781,7 +797,7 @@ class App:
             self.auto_tried = True
             self.do_inject()
         for line in self.bridge.messages():
-            self.log(line)
+            self.log(line, "mod")
         state = self.bridge.state()
         if self.bridge.dll is None:
             text = "botw-mousecam-rewrite.dll not found.\nPut it in the mousecam folder."
@@ -939,11 +955,11 @@ class App:
         self.was_f8 = f8
         f3 = down(F3)
         if f3 and not self.was_f3:
-            self.log("F3 pressed")
+            self.log("F3 pressed", "dsu")
             if self.sending or self.waiting:
-                self.log("Gyro toggle ignored while binding or sending")
+                self.log("Gyro toggle ignored while binding or sending", "dsu")
             elif not self.enabled:
-                self.log("Gyro toggle ignored: controller is OFF (press F8 first)")
+                self.log("Gyro toggle ignored: controller is OFF (press F8 first)", "dsu")
             else:
                 self.set_gyro(not self.gyro)
         self.was_f3 = f3
