@@ -2,13 +2,15 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 
 
 
-## What's new in v0.8
+## What's new in v0.9
 
 
 
-- **Gyro mode (F3):** the app now acts as a motion server (DSU, UDP port 26760) and turns the mouse into a tilting pad, for the tilt-puzzle shrines. Setup is in the README.
-- **Map zoom:** while the map is open (M), the scroll wheel zooms it.
-- **New reference cards:** the keyboard & mouse map and the controller layout are redrawn at high resolution. The header buttons open them, and they are embedded in the exe.
+- **New Qt window:** the settings window is rebuilt with PySide6 and keeps the dark teal look, with smoother scrolling. Tcl/Tk is no longer needed.
+- **Input on its own thread:** keys, mouse, gamepad, gyro and the camera mod now run in a background engine, so scrolling or redrawing the window no longer delays input.
+- **Log tabs:** the log is split into **All**, **App**, **Camera mod** and **DSU gyro**, and records controller, focus, gyro and DSU activity.
+- **Input fixes:** game input pauses while the app is sending keys to Cemu, and the cursor keeps re-hiding while input is captured.
+- **DSU fixes:** the gyro server now matches Cemu's version and port replies, so Cemu reliably sees it as a motion controller.
 
 
 
