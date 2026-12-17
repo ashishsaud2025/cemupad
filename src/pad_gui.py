@@ -253,8 +253,14 @@ class App:
         self.gyro = self.was_f3 = False
         self.tilt = dsu.Tilt()
         self.gyro_time = 0.0
+        self.gyro_log_at = 0.0
+        self.gyro_last_move = 0.0
+        self.gyro_moving = False
+        self.gyro_sum_x = self.gyro_sum_y = 0
         self.log_queue = queue.Queue()
         self.dsu = dsu.DsuServer(log=self.queue_log)
+        self.focused = False
+        self.last_mode = None
         self.hide_at = 0.0
         self.zoom_until = self.zoom_next = 0.0
         self.zoom_dir = 0
@@ -538,6 +544,22 @@ class App:
         self.tilt.reset()
         self.dsu.set_motion(*self.tilt.motion())
         self.gyro_time = time.monotonic()
+        self.gyro_log_at = 0.0
+        self.gyro_last_move = 0.0
+        self.gyro_moving = False
+        self.gyro_sum_x = self.gyro_sum_y = 0
+        if on:
+            clients = self.dsu.client_count()
+            self.log(f"Gyro Started, Taking Inputs (DSU clients: {clients})")
+            if not self.dsu.running:
+                self.log("Gyro: DSU server is NOT running "
+                         "(could not bind UDP port 26760)")
+            elif not clients:
+                self.log("Gyro: no DSU client connected yet — add DSUController "
+                         "127.0.0.1:26760 in Cemu with Use motion ticked, then "
+                         "restart Cemu while CemuPad is running")
+        else:
+            self.log("Gyro Stopped")
         self.refresh()
 
     def drive_gyro(self, dx, dy):
@@ -547,7 +569,28 @@ class App:
         pitch = dy * GYRO_DEG_PER_COUNT * (-1 if GYRO_INVERT_PITCH else 1)
         roll = -dx * GYRO_DEG_PER_COUNT * (-1 if GYRO_INVERT_ROLL else 1)
         self.tilt.move(pitch, roll, dt)
-        self.dsu.set_motion(*self.tilt.motion())
+        accel, gyro = self.tilt.motion()
+        self.dsu.set_motion(accel, gyro)
+        self.gyro_sum_x += dx
+        self.gyro_sum_y += dy
+        if dx or dy:
+            self.gyro_last_move = now
+            self.gyro_moving = True
+        if self.gyro_moving and now - self.gyro_last_move > 0.4:
+            self.gyro_moving = False
+            self.gyro_sum_x = self.gyro_sum_y = 0
+            self.log(f"Gyro Inputs: idle \u2014 tilt="
+                     f"({self.tilt.pitch:+.1f}, {self.tilt.roll:+.1f})\u00b0 "
+                     f"clients={self.dsu.client_count()}")
+        elif self.gyro_moving and now - self.gyro_log_at >= 0.3:
+            self.gyro_log_at = now
+            self.log(
+                f"Gyro Inputs: (dx={self.gyro_sum_x:+d}, dy={self.gyro_sum_y:+d}) "
+                f"tilt=({self.tilt.pitch:+.1f}, {self.tilt.roll:+.1f})\u00b0 "
+                f"gyro=({gyro[0]:+.1f}, {gyro[1]:+.1f}, {gyro[2]:+.1f})\u00b0/s "
+                f"accel=({accel[0]:+.2f}, {accel[1]:+.2f}, {accel[2]:+.2f}) "
+                f"clients={self.dsu.client_count()}")
+            self.gyro_sum_x = self.gyro_sum_y = 0
 
     def track_map(self, held):
         """Follow whether the in-game map is open, from the keys pressed."""
@@ -632,7 +675,7 @@ class App:
         style_menu(menu, 10)
         menu.pack(side="right")
 
-        self.log_box = tk.Text(panel, height=5, width=40, wrap="word", state="disabled",
+        self.log_box = tk.Text(panel, height=12, width=40, wrap="word", state="disabled",
                                bg="#0e1216", fg=MUTED, font=(MONO, 9), relief="flat",
                                highlightthickness=1, highlightbackground=LINE, padx=10, pady=8)
         self.log_box.pack(fill="x", pady=(12, 0))
@@ -707,7 +750,7 @@ class App:
     def log(self, text):
         self.log_box.config(state="normal")
         self.log_box.insert("end", text + "\n")
-        self.log_box.delete("1.0", "end - 61 lines")
+        self.log_box.delete("1.0", "end - 201 lines")
         self.log_box.see("end")
         self.log_box.config(state="disabled")
 
@@ -792,6 +835,7 @@ class App:
 
     def toggle(self):
         self.enabled = not self.enabled
+        self.log("Controller ON" if self.enabled else "Controller OFF")
         if not self.enabled:
             self.set_gyro(False)
         if self.enabled:
@@ -890,11 +934,18 @@ class App:
         self.drain_logs()
         f8 = down(F8)
         if f8 and not self.was_f8 and not self.sending:
+            self.log("F8 pressed")
             self.toggle()
         self.was_f8 = f8
         f3 = down(F3)
-        if f3 and not self.was_f3 and self.enabled and not self.sending and not self.waiting:
-            self.set_gyro(not self.gyro)
+        if f3 and not self.was_f3:
+            self.log("F3 pressed")
+            if self.sending or self.waiting:
+                self.log("Gyro toggle ignored while binding or sending")
+            elif not self.enabled:
+                self.log("Gyro toggle ignored: controller is OFF (press F8 first)")
+            else:
+                self.set_gyro(not self.gyro)
         self.was_f3 = f3
         if self.waiting:
             self.listen()
@@ -905,9 +956,16 @@ class App:
         hwnd = (game_window() if self.enabled and not self.waiting and not self.sending
                 else None)
         if hwnd:
+            if not self.focused:
+                self.focused = True
+                self.log("Cemu focused: taking inputs")
             self.play(hwnd)
-        elif self.capturing:
-            self.release()
+        else:
+            if self.focused:
+                self.focused = False
+                self.log("Cemu not focused: inputs paused")
+            if self.capturing:
+                self.release()
         self.root.after(15, self.tick)
 
     def play(self, hwnd):
@@ -928,6 +986,11 @@ class App:
                 self.hidden = True
                 self.hide_at = now + 0.2
             user32.SetCursorPos(cx, cy)
+        mode = ("gyro" if self.gyro else "map zoom" if self.map_open
+                else "mouse camera (mod)" if mod else "mouse camera")
+        if mode != self.last_mode:
+            self.last_mode = mode
+            self.log(f"Input mode: {mode}")
 
         held = {name for name, key in self.keys.items() if down(key)}
         self.pad.reset()
