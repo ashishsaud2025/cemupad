@@ -1,10 +1,16 @@
+"""CemuPad window, built with Qt. All the input work lives in engine.py."""
 import atexit
 import ctypes
 import queue
 import sys
-import tkinter as tk
-from tkinter import ttk
 from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
+    QMainWindow, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QTabWidget,
+    QVBoxLayout, QWidget)
 
 import engine
 import modbridge
@@ -37,13 +43,14 @@ FIRST_PERSON = [
     ("fps_magne_offset_forward", "Forward offset", -5.0, 5.0, 0.05),
     ("fps_magne_offset_side", "Side offset", -5.0, 5.0, 0.05),
 ]
+LOG_TABS = (("all", "All"), ("app", "App"), ("mod", "Camera mod"), ("dsu", "DSU gyro"))
 
 BG, HEADER, CARD, FIELD = "#12161b", "#161b21", "#1a2027", "#232a33"
 LINE, EDGE = "#2a323c", "#3a4452"
 TEXT, MUTED, TINT = "#e6e9ed", "#9aa4b0", "#7fd9c8"
 ACCENT, ACCENT_HI, ON_ACCENT = "#3ec9b0", "#5fe0c9", "#0b1f1b"
 AMBER, GREEN, RED = "#e0a84a", "#8fd18f", "#e06c6c"
-UI, MONO = "Segoe UI", "Consolas"
+DOTS = {"red": RED, "amber": AMBER, "green": GREEN}
 
 # (section title, [(action name, short label, controller badge)])
 GROUPS = [
@@ -59,63 +66,71 @@ GROUPS = [
      ("D-pad", [("d1", "Up", ""), ("d2", "Down", ""), ("d3", "Left", ""), ("d4", "Right", "")])],
 ]
 
+STYLE = f"""
+* {{ font-family: "Segoe UI"; font-size: 10pt; color: {TEXT}; }}
+QMainWindow, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {BG}; }}
+QScrollArea {{ border: none; }}
+QWidget#header {{ background: {HEADER}; border-bottom: 1px solid {LINE}; }}
+QFrame#card {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 10px; }}
+QFrame#card QLabel, QFrame#card QCheckBox {{ background: transparent; }}
+QLabel#title {{ font-size: 14pt; font-weight: 600; }}
+QLabel#heading {{ font-size: 11pt; font-weight: 600; }}
+QLabel#muted, QLabel#subtitle {{ color: {MUTED}; font-size: 9pt; }}
+QLabel#section {{ color: {TINT}; font-size: 8pt; font-weight: 700; letter-spacing: 1px; }}
+QLabel#value {{ color: {TINT}; font-family: Consolas; font-weight: 700; }}
+QLabel#badge {{ color: {MUTED}; font-size: 8pt; font-weight: 700; border: 1px solid {EDGE};
+               border-radius: 4px; padding: 0 5px; }}
+QFrame#rule {{ background: {LINE}; max-height: 1px; border: none; }}
+QWidget#pill {{ background: {FIELD}; border-radius: 12px; }}
+QWidget#pill QLabel {{ background: transparent; font-size: 9pt; }}
 
-def flat_button(parent, text, command, primary=False):
-    bg, fg = (ACCENT, ON_ACCENT) if primary else (FIELD, TEXT)
-    edge = ACCENT if primary else EDGE
-    button = tk.Button(parent, text=text, command=command, bg=bg, fg=fg,
-                       activebackground=ACCENT_HI if primary else EDGE, activeforeground=fg,
-                       relief="flat", bd=0, highlightthickness=1, highlightbackground=edge,
-                       highlightcolor=ACCENT, cursor="hand2", font=(UI, 10, "bold"),
-                       padx=14, pady=6)
-    if not primary:
-        button.bind("<Enter>", lambda _: button.config(highlightbackground=ACCENT))
-        button.bind("<Leave>", lambda _: button.config(highlightbackground=EDGE))
-    return button
+QPushButton {{ background: {FIELD}; border: 1px solid {EDGE}; border-radius: 6px;
+              padding: 6px 14px; font-weight: 600; }}
+QPushButton:hover {{ border-color: {ACCENT}; }}
+QPushButton:pressed {{ background: {EDGE}; }}
+QPushButton[primary="true"] {{ background: {ACCENT}; border-color: {ACCENT}; color: {ON_ACCENT}; }}
+QPushButton[primary="true"]:hover {{ background: {ACCENT_HI}; border-color: {ACCENT_HI}; }}
+QPushButton#keycap {{ font-family: Consolas; padding: 3px 0; min-width: 120px; }}
+QPushButton#keycap[armed="true"] {{ background: {ACCENT}; color: {ON_ACCENT}; border-color: {ACCENT}; }}
+QPushButton#status {{ background: {ACCENT}; border: none; color: {ON_ACCENT}; padding: 8px 18px; }}
+QPushButton#status:hover {{ background: {ACCENT_HI}; }}
+QPushButton#status[on="true"], QPushButton#status[on="true"]:hover {{ background: {GREEN}; }}
 
+QCheckBox {{ spacing: 8px; padding: 2px 0; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {EDGE};
+                       border-radius: 4px; background: {FIELD}; }}
+QCheckBox::indicator:hover {{ border-color: {ACCENT}; }}
+QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 
-def keycap(parent, command):
-    button = tk.Button(parent, command=command, width=13, bg=FIELD, fg=TEXT,
-                       activebackground=EDGE, activeforeground=TEXT, relief="flat", bd=0,
-                       highlightthickness=1, highlightbackground=EDGE, highlightcolor=ACCENT,
-                       cursor="hand2", font=(MONO, 10, "bold"), pady=3)
-    button.bind("<Enter>", lambda _: button.config(highlightbackground=ACCENT))
-    button.bind("<Leave>", lambda _: button.config(highlightbackground=EDGE))
-    return button
+QSlider::groove:horizontal {{ height: 4px; background: {LINE}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {ACCENT}; width: 14px; margin: -6px 0; border-radius: 7px; }}
+QSlider::handle:horizontal:hover {{ background: {ACCENT_HI}; }}
 
+QComboBox {{ background: {FIELD}; border: 1px solid {EDGE}; border-radius: 6px; padding: 5px 10px; }}
+QComboBox:hover {{ border-color: {ACCENT}; }}
+QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox QAbstractItemView {{ background: {FIELD}; border: 1px solid {EDGE};
+                               selection-background-color: {ACCENT};
+                               selection-color: {ON_ACCENT}; outline: none; }}
 
-def card(parent):
-    outer = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-    inner = tk.Frame(outer, bg=CARD)
-    inner.pack(fill="both", expand=True, padx=20, pady=16)
-    return outer, inner
+QTabWidget::pane {{ border: 1px solid {LINE}; border-radius: 6px; top: -1px; }}
+QTabBar::tab {{ background: {FIELD}; color: {MUTED}; padding: 4px 10px; font-size: 9pt;
+               border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px; }}
+QTabBar::tab:selected {{ background: {ACCENT}; color: {ON_ACCENT}; }}
+QPlainTextEdit {{ background: #0e1216; color: {MUTED}; border: none; padding: 6px;
+                  font-family: Consolas; font-size: 9pt; }}
 
-
-def section(parent, text, top=0):
-    tk.Label(parent, text=text.upper(), bg=CARD, fg=TINT, anchor="w",
-             font=(UI, 8, "bold")).pack(fill="x", pady=(top, 2))
-    tk.Frame(parent, bg=LINE, height=1).pack(fill="x", pady=(0, 4))
-
-
-def check(parent, text, variable, command=None):
-    box = tk.Checkbutton(parent, text=text, variable=variable, command=command, bg=CARD,
-                         fg=TEXT, selectcolor=FIELD, activebackground=CARD,
-                         activeforeground=TEXT, highlightthickness=0, bd=0,
-                         font=(UI, 10), anchor="w", cursor="hand2")
-    box.pack(anchor="w", pady=1)
-    return box
-
-
-LOG_TABS = (("all", "All"), ("app", "App"), ("mod", "Camera mod"), ("dsu", "DSU gyro"))
-
-
-def style_menu(menu, width):
-    menu.config(bg=FIELD, fg=TEXT, activebackground=EDGE, activeforeground=TEXT,
-                relief="flat", bd=0, highlightthickness=1, highlightbackground=EDGE,
-                font=(UI, 10), width=width, anchor="w", padx=10, pady=5)
-    menu["menu"].config(bg=FIELD, fg=TEXT, activebackground=ACCENT,
-                        activeforeground=ON_ACCENT, bd=0, font=(UI, 10))
-
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {EDGE}; border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: {ACCENT}; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {EDGE}; border-radius: 4px; min-width: 30px; }}
+QScrollBar::handle:horizontal:hover {{ background: {ACCENT}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QToolTip {{ background: {FIELD}; color: {TEXT}; border: 1px solid {EDGE}; }}
+"""
 
 
 def asset(name):
@@ -124,427 +139,405 @@ def asset(name):
     return root / "docs" / name
 
 
-class App:
-    def __init__(self, root):
-        self.root = root
+def set_flag(widget, name, value):
+    widget.setProperty(name, value)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def button(text, command, primary=False):
+    widget = QPushButton(text.replace("&", "&&"))  # a lone & would become a shortcut
+    widget.setCursor(Qt.PointingHandCursor)
+    widget.clicked.connect(lambda: command())
+    widget.setProperty("primary", primary)
+    return widget
+
+
+def label(text, name=""):
+    widget = QLabel(text)
+    if name:
+        widget.setObjectName(name)
+    return widget
+
+
+def card():
+    frame = QFrame()
+    frame.setObjectName("card")
+    box = QVBoxLayout(frame)
+    box.setContentsMargins(20, 16, 20, 16)
+    return frame, box
+
+
+def section(box, text, top=0):
+    if top:
+        box.addSpacing(top)
+    box.addWidget(label(text.upper(), "section"))
+    rule = QFrame()
+    rule.setObjectName("rule")
+    box.addWidget(rule)
+
+
+class Slider(QWidget):
+    """A labelled slider that snaps to a step and reports the snapped value."""
+
+    def __init__(self, text, low, high, step, value, changed):
+        super().__init__()
+        self.low, self.step, self.changed = low, step, changed
+        self.places = 2 if step < 0.1 else 1
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 6, 0, 0)
+        box.setSpacing(2)
+        head = QHBoxLayout()
+        head.addWidget(label(text, "muted"))
+        self.shown = label("", "value")
+        head.addStretch()
+        head.addWidget(self.shown)
+        box.addLayout(head)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, round((high - low) / step))
+        self.slider.setValue(round((value - low) / step))
+        self.slider.setCursor(Qt.PointingHandCursor)
+        self.slider.wheelEvent = lambda event: event.ignore()  # the page scrolls instead
+        self.slider.valueChanged.connect(self.moved)
+        box.addWidget(self.slider)
+        self.shown.setText(f"{self.value():.{self.places}f}")
+
+    def value(self):
+        return round(self.low + self.slider.value() * self.step, 4)
+
+    def moved(self, _):
+        value = self.value()
+        self.shown.setText(f"{value:.{self.places}f}")
+        self.changed(value)
+
+
+class MapViewer(QDialog):
+    def __init__(self, parent, title, path):
+        super().__init__(parent)
+        self.setWindowTitle(f"{title} - Esc closes")
+        pixmap = QPixmap(str(path))
+        screen = self.screen().availableGeometry()
+        limit = QSize(screen.width() - 100, screen.height() - 140)
+        if pixmap.width() > limit.width() or pixmap.height() > limit.height():
+            pixmap = pixmap.scaled(limit, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        image = QLabel()
+        image.setPixmap(pixmap)
+        area = QScrollArea()
+        area.setWidget(image)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(10, 10, 10, 10)
+        box.addWidget(area)
+        self.resize(pixmap.width() + 40, pixmap.height() + 40)
+
+
+class App(QMainWindow):
+    def __init__(self):
+        super().__init__()
         self.engine = engine.Engine(HERE)
         self.shown = None
-        self.map_window = None
-        self.layout_text = None
+        self.viewer = None
+        self.keycaps = {}
+        self.vars = {}
         eng = self.engine
+        self.setWindowTitle("Cemu Keyboard Controller")
 
-        root.title("Cemu Keyboard Controller")
-        root.resizable(True, True)
-        root.configure(bg=BG)
-        self.buttons = {}
-        self.auto_inject = tk.BooleanVar(value=eng.auto_inject)
-        self.use_mod = tk.BooleanVar(value=eng.use_mod)
-        self.setup_style()
-        self.build_header()
-        body = self.build_scroll_area()
-        body.columnconfigure(1, weight=1)
-        body.rowconfigure(0, weight=1)
-        left = tk.Frame(body, bg=BG)
-        left.grid(row=0, column=0, sticky="nsew")
-        right = tk.Frame(body, bg=BG)
-        right.grid(row=0, column=1, sticky="nsew", padx=(20, 0))
-        self.build_bindings(left, eng.sens)
-        self.build_setup(left)
-        self.build_mod_panel(right)
+        root = QWidget()
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self.build_header())
+        page = QWidget()
+        columns = QHBoxLayout(page)
+        columns.setContentsMargins(24, 20, 24, 20)
+        columns.setSpacing(20)
+        left = QVBoxLayout()
+        left.addWidget(self.build_bindings(eng.sens))
+        left.addWidget(self.build_setup())
+        left.addStretch()
+        columns.addLayout(left, 1)
+        right = QVBoxLayout()
+        right.addWidget(self.build_mod_panel())
+        right.addStretch()
+        columns.addLayout(right, 1)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setWidget(page)
+        outer.addWidget(area, 1)
+        self.setCentralWidget(root)
+        self.setStyleSheet(STYLE)
         self.refresh(eng.status)
-        self.fit_window()
-        root.protocol("WM_DELETE_WINDOW", self.close)
+        screen = self.screen().availableGeometry()
+        self.resize(min(max(self.sizeHint().width(), 980), screen.width() - 40),
+                    min(max(self.sizeHint().height(), 700), screen.height() - 60))
         eng.start()
-        self.pump()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.pump)
+        self.timer.start(50)
 
     def send_command(self, *message):
         self.engine.command(*message)
 
-    def build_scroll_area(self):
-        area = tk.Frame(self.root, bg=BG)
-        area.pack(fill="both", expand=True)
-        area.rowconfigure(0, weight=1)
-        area.columnconfigure(0, weight=1)
-        self.canvas = tk.Canvas(area, bg=BG, highlightthickness=0, yscrollincrement=30)
-        self.canvas.grid(row=0, column=0, sticky="nsew")
-        ybar = ttk.Scrollbar(area, orient="vertical", command=self.canvas.yview)
-        ybar.grid(row=0, column=1, sticky="ns")
-        xbar = ttk.Scrollbar(area, orient="horizontal", command=self.canvas.xview)
-        xbar.grid(row=1, column=0, sticky="ew")
-        self.canvas.config(yscrollcommand=ybar.set, xscrollcommand=xbar.set)
-        self.page = tk.Frame(self.canvas, bg=BG)
-        body = tk.Frame(self.page, bg=BG)
-        body.pack(fill="both", expand=True, padx=24, pady=20)
-        self.page_id = self.canvas.create_window(0, 0, window=self.page, anchor="nw")
-        self.canvas.bind("<Configure>", self.layout)
-        self.root.bind_all("<MouseWheel>", self.scroll_page)
-        return body
-
-    def layout(self, event=None):
-        width = max(self.canvas.winfo_width(), self.page.winfo_reqwidth())
-        height = max(self.canvas.winfo_height(), self.page.winfo_reqheight())
-        self.canvas.itemconfigure(self.page_id, width=width, height=height)
-        self.canvas.config(scrollregion=(0, 0, width, height))
-
-    def scroll_page(self, event):
-        if (self.map_window is not None and event.widget.winfo_toplevel() is self.map_window):
-            return
-        if event.widget not in self.log_boxes.values() and event.delta:
-            self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
-
-    def fit_window(self):
-        """Open at full size, but never larger than the screen."""
-        self.root.update_idletasks()
-        self.canvas.config(width=self.page.winfo_reqwidth(), height=self.page.winfo_reqheight())
-        self.root.update_idletasks()
-        width = min(self.root.winfo_reqwidth(), self.root.winfo_screenwidth() - 40)
-        height = min(self.root.winfo_reqheight(), self.root.winfo_screenheight() - 100)
-        self.root.geometry(f"{width}x{height}+10+0")
-        self.root.minsize(min(640, width), min(400, height))
-
-    def setup_style(self):
-        style = ttk.Style(self.root)
-        style.theme_use("clam")
-        style.configure("Card.Horizontal.TScale", background=ACCENT, troughcolor=LINE,
-                        bordercolor=CARD, lightcolor=ACCENT, darkcolor=ACCENT)
-        style.map("Card.Horizontal.TScale", background=[("active", ACCENT_HI)])
-        style.configure("Log.TNotebook", background=CARD, borderwidth=0,
-                        bordercolor=LINE, lightcolor=LINE, darkcolor=LINE, tabmargins=0)
-        style.configure("Log.TNotebook.Tab", background=FIELD, foreground=MUTED,
-                        bordercolor=LINE, lightcolor=FIELD, font=(UI, 9), padding=(8, 3))
-        style.map("Log.TNotebook.Tab", background=[("selected", ACCENT)],
-                  foreground=[("selected", ON_ACCENT)], lightcolor=[("selected", ACCENT)])
-
+    # -- building ----------------------------------------------------------
 
     def build_header(self):
-        bar = tk.Frame(self.root, bg=HEADER)
-        bar.pack(fill="x")
-        inner = tk.Frame(bar, bg=HEADER)
-        inner.pack(fill="x", padx=24, pady=14)
-        tk.Label(inner, text="Cemu Keyboard Controller", bg=HEADER, fg=TEXT,
-                 font=(UI, 14, "bold")).pack(side="left")
-        tk.Label(inner, text="Keyboard and mouse bindings for Cemu", bg=HEADER, fg=MUTED,
-                 font=(UI, 9)).pack(side="left", padx=12)
-        self.status = tk.Button(inner, command=self.toggle, relief="flat", bd=0,
-                                cursor="hand2", font=(UI, 10, "bold"), padx=18, pady=7,
-                                fg=ON_ACCENT)
-        self.status.pack(side="right")
-        pill = tk.Frame(inner, bg=FIELD)
-        pill.pack(side="right", padx=14)
-        self.pill_dot = tk.Label(pill, text="\u25cf", bg=FIELD, fg=AMBER, font=(UI, 9))
-        self.pill_dot.pack(side="left", padx=(10, 4), pady=5)
-        self.pill_text = tk.Label(pill, text="Cemu not running", bg=FIELD, fg=TEXT,
-                                  font=(UI, 9))
-        self.pill_text.pack(side="left", padx=(0, 12))
-        maps = tk.Frame(inner, bg=HEADER)
-        maps.pack(side="right")
-        for i, (label, title, filename) in enumerate(MAPS):
-            flat_button(maps, label, lambda t=title, f=filename: self.show_map(t, f)).pack(
-                side="left", padx=(0, 8) if i == 0 else 0)
-        tk.Frame(self.root, bg=LINE, height=1).pack(fill="x")
+        bar = QWidget()
+        bar.setObjectName("header")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(24, 14, 24, 14)
+        row.addWidget(label("Cemu Keyboard Controller", "title"))
+        row.addWidget(label("Keyboard and mouse bindings for Cemu", "subtitle"))
+        row.addStretch()
+        for text, title, filename in MAPS:
+            row.addWidget(button(text, lambda t=title, f=filename: self.show_map(t, f)))
+        pill = QWidget()
+        pill.setObjectName("pill")
+        inside = QHBoxLayout(pill)
+        inside.setContentsMargins(12, 5, 14, 5)
+        inside.setSpacing(6)
+        self.pill_dot = QLabel("\u25cf")
+        self.pill_text = QLabel()
+        inside.addWidget(self.pill_dot)
+        inside.addWidget(self.pill_text)
+        row.addSpacing(6)
+        row.addWidget(pill)
+        self.status = QPushButton()
+        self.status.setObjectName("status")
+        self.status.setCursor(Qt.PointingHandCursor)
+        self.status.clicked.connect(lambda: self.send_command("toggle"))
+        row.addSpacing(6)
+        row.addWidget(self.status)
+        return bar
 
-    def build_bindings(self, parent, sens):
-        outer, inner = card(parent)
-        outer.pack(fill="both", expand=True)
-        top = tk.Frame(inner, bg=CARD)
-        top.pack(fill="x", pady=(0, 8))
-        tk.Label(top, text="Key bindings", bg=CARD, fg=TEXT, font=(UI, 11, "bold")).pack(side="left")
-        tk.Label(top, text="Click a key to rebind", bg=CARD, fg=MUTED, font=(UI, 9)).pack(side="right")
-        columns = tk.Frame(inner, bg=CARD)
-        columns.pack(fill="both", expand=True)
-        for c, groups in enumerate(GROUPS):
-            columns.columnconfigure(c, weight=1, uniform="cols")
-            col = tk.Frame(columns, bg=CARD)
-            col.grid(row=0, column=c, sticky="new", padx=(0, 14) if c == 0 else (14, 0))
+    def build_bindings(self, sens):
+        frame, box = card()
+        top = QHBoxLayout()
+        top.addWidget(label("Key bindings", "heading"))
+        top.addStretch()
+        top.addWidget(label("Click a key to rebind", "muted"))
+        box.addLayout(top)
+        box.addSpacing(8)
+        columns = QHBoxLayout()
+        columns.setSpacing(28)
+        for groups in GROUPS:
+            col = QVBoxLayout()
+            col.setSpacing(4)
             for g, (title, items) in enumerate(groups):
                 section(col, title, top=0 if g == 0 else 12)
-                for name, label, badge in items:
-                    line = tk.Frame(col, bg=CARD)
-                    line.pack(fill="x", pady=2)
-                    tk.Label(line, text=label, bg=CARD, fg=TEXT, font=(UI, 10),
-                             anchor="w").pack(side="left")
-                    button = keycap(line, lambda n=name: self.change(n))
-                    button.pack(side="right")
+                for name, text, badge in items:
+                    line = QHBoxLayout()
+                    line.addWidget(label(text))
+                    line.addStretch()
                     if badge:
-                        tk.Label(line, text=badge, bg=CARD, fg=MUTED, font=(UI, 8, "bold"),
-                                 highlightthickness=1, highlightbackground=EDGE,
-                                 padx=5).pack(side="right", padx=8)
-                    self.buttons[name] = button
+                        line.addWidget(label(badge, "badge"))
+                    cap = QPushButton()
+                    cap.setObjectName("keycap")
+                    cap.setCursor(Qt.PointingHandCursor)
+                    cap.clicked.connect(lambda _=False, n=name: self.change(n))
+                    line.addWidget(cap)
+                    col.addLayout(line)
+                    self.keycaps[name] = cap
+            col.addStretch()
+            columns.addLayout(col, 1)
+        box.addLayout(columns)
+        rule = QFrame()
+        rule.setObjectName("rule")
+        box.addSpacing(14)
+        box.addWidget(rule)
+        box.addSpacing(8)
+        head = QHBoxLayout()
+        head.addWidget(label("Camera speed"))
+        head.addStretch()
+        self.speed_label = label(str(sens), "value")
+        head.addWidget(self.speed_label)
+        box.addLayout(head)
+        self.sens = QSlider(Qt.Horizontal)
+        self.sens.setRange(5, 100)
+        self.sens.setValue(sens)
+        self.sens.setCursor(Qt.PointingHandCursor)
+        self.sens.wheelEvent = lambda event: event.ignore()
+        self.sens.valueChanged.connect(self.speed_moved)
+        box.addWidget(self.sens)
+        return frame
 
-        tk.Frame(inner, bg=LINE, height=1).pack(fill="x", pady=(16, 10))
-        head = tk.Frame(inner, bg=CARD)
-        head.pack(fill="x")
-        tk.Label(head, text="Camera speed", bg=CARD, fg=TEXT, font=(UI, 10)).pack(side="left")
-        self.speed_label = tk.Label(head, text=str(sens), bg=CARD, fg=TINT, font=(MONO, 10, "bold"))
-        self.speed_label.pack(side="right")
-        self.sens = tk.IntVar(value=sens)
-        scale = ttk.Scale(inner, from_=5, to=100, style="Card.Horizontal.TScale",
-                          command=self.speed_moved)
-        scale.pack(fill="x", pady=(4, 0))
-        scale.set(sens)
-
-    def speed_moved(self, raw):
-        value = int(round(float(raw)))
-        self.speed_label.config(text=str(value))
-        if value != self.sens.get():
-            self.sens.set(value)
-            self.send_command("sens", value)
-
-    def build_setup(self, parent):
-        outer, inner = card(parent)
-        outer.pack(fill="x", pady=(16, 0))
-        tk.Label(inner, text="Map inputs in Cemu", bg=CARD, fg=TEXT,
-                 font=(UI, 10, "bold")).pack(anchor="w")
-        tk.Label(inner, text="Pick an input, press Send, then click its box in Cemu "
-                             "within 4 seconds.", bg=CARD, fg=MUTED, font=(UI, 9),
-                 anchor="w").pack(anchor="w", pady=(2, 8))
+    def build_setup(self):
+        frame, box = card()
+        box.addWidget(label("Map inputs in Cemu", "heading"))
+        box.addWidget(label("Pick an input, press Send, then click its box in Cemu "
+                            "within 4 seconds.", "muted"))
+        box.addSpacing(8)
         self.bindable = {a[0]: n for n, a in ACTIONS.items() if a[1] is not None}
         for side in ("Left", "Right"):
             for way in ("up", "down", "left", "right"):
                 self.bindable[f"{side} stick {way}"] = (side, way)
-        self.choice = tk.StringVar(value=next(iter(self.bindable)))
-        row = tk.Frame(inner, bg=CARD)
-        row.pack(fill="x")
-        menu = tk.OptionMenu(row, self.choice, *self.bindable)
-        style_menu(menu, 22)
-        menu.pack(side="left")
-        flat_button(row, "Send", self.send, primary=True).pack(side="left", padx=8)
-        flat_button(row, "Reset keys", self.reset_keys).pack(side="right")
+        self.choice = QComboBox()
+        self.choice.addItems(list(self.bindable))
+        self.choice.setMinimumWidth(220)
+        row = QHBoxLayout()
+        row.addWidget(self.choice)
+        row.addWidget(button("Send", self.send, primary=True))
+        row.addStretch()
+        row.addWidget(button("Reset keys", lambda: self.send_command("reset_keys")))
+        box.addLayout(row)
+        return frame
+
+    def check(self, box, text, value, changed):
+        widget = QCheckBox(text)
+        widget.setChecked(bool(value))
+        widget.setCursor(Qt.PointingHandCursor)
+        widget.toggled.connect(changed)
+        box.addWidget(widget)
+        return widget
+
+    def mod_check(self, box, name, text):
+        return self.check(box, text, self.engine.bridge.settings[name],
+                          lambda value, n=name: self.send_command("setting", n, value))
+
+    def mod_slider(self, box, name, text, low, high, step):
+        slider = Slider(text, low, high, step, float(self.engine.bridge.settings[name]),
+                        lambda value, n=name: self.send_command("setting", n, value))
+        box.addWidget(slider)
+        return slider
+
+    def build_mod_panel(self):
+        frame, box = card()
+        eng = self.engine
+        settings = eng.bridge.settings
+        box.addWidget(label("Mouse camera mod", "heading"))
+        box.addSpacing(8)
+        self.mod_status = QLabel()
+        self.mod_status.setObjectName("muted")
+        self.mod_status.setMinimumHeight(self.fontMetrics().lineSpacing() * 5 + 4)
+        self.mod_status.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        box.addWidget(self.mod_status)
+        row = QHBoxLayout()
+        self.inject_button = button("Inject", lambda: self.send_command("inject_clicked"),
+                                    primary=True)
+        row.addWidget(self.inject_button, 1)
+        row.addWidget(button("Rescan", lambda: self.send_command("rescan")), 1)
+        box.addLayout(row)
+        self.admin_button = button("Restart as administrator", modbridge.restart_as_admin)
+        box.addWidget(self.admin_button)
+
+        section(box, "Options", top=12)
+        self.check(box, "Use the mod for the camera", eng.use_mod,
+                   lambda value: self.send_command("use_mod", value))
+        self.check(box, "Inject when Cemu starts", eng.auto_inject,
+                   lambda value: self.send_command("auto_inject", value))
+        for name, text in CHECKS:
+            self.mod_check(box, name, text)
+        first = self.mod_check(box, "fps_magnesis", "First person Magnesis")
+        self.first_person = QWidget()
+        inner = QVBoxLayout(self.first_person)
+        inner.setContentsMargins(0, 0, 0, 0)
+        for name, text, low, high, step in FIRST_PERSON:
+            self.mod_slider(inner, name, text, low, high, step)
+        box.addWidget(self.first_person)
+        first.toggled.connect(self.first_person.setVisible)
+        self.first_person.setVisible(first.isChecked())
+
+        section(box, "Sensitivity", top=12)
+        for name, text, low, high, step in SLIDERS:
+            self.mod_slider(box, name, text, low, high, step)
+        line = QHBoxLayout()
+        line.addWidget(label("Magnesis speed", "muted"))
+        line.addStretch()
+        self.speed = QComboBox()
+        self.speed.addItems(SPEEDS)
+        self.speed.setCurrentIndex(max(0, min(2, int(settings["magnesis_speed_mode"]))))
+        self.speed.currentIndexChanged.connect(lambda i: self.send_command("speed", i))
+        line.addWidget(self.speed)
+        box.addSpacing(8)
+        box.addLayout(line)
+
+        tabs = QTabWidget()
+        self.logs = {}
+        for name, title in LOG_TABS:
+            view = QPlainTextEdit()
+            view.setReadOnly(True)
+            view.setMaximumBlockCount(200)
+            view.setMinimumHeight(190)
+            tabs.addTab(view, title)
+            self.logs[name] = view
+        box.addSpacing(12)
+        box.addWidget(tabs)
+        return frame
+
+    # -- actions -----------------------------------------------------------
+
+    def change(self, name):
+        set_flag(self.keycaps[name], "armed", True)
+        self.keycaps[name].setText("Press a key")
+        self.send_command("rebind", name)
+
+    def send(self):
+        self.send_command("send", self.bindable[self.choice.currentText()])
+
+    def speed_moved(self, value):
+        self.speed_label.setText(str(value))
+        self.send_command("sens", value)
 
     def show_map(self, title, filename):
         path = asset(filename)
         if not path.is_file():
             self.log(f"Image not found: {path}")
             return
-        if self.map_window is not None and self.map_window.winfo_exists():
-            self.map_window.destroy()
-        self.map_window = tk.Toplevel(self.root)
-        window = self.map_window
-        window.title(f"{title} - Esc closes")
-        window.configure(bg=BG)
-        image = tk.PhotoImage(file=str(path))
-        width, height = image.width(), image.height()
-        screen_w = window.winfo_screenwidth() - 100
-        screen_h = window.winfo_screenheight() - 140
-        factor = 1
-        while width // factor > screen_w or height // factor > screen_h:
-            factor += 1
-        if factor > 1:
-            image = image.subsample(factor)
-            width, height = image.width(), image.height()
-        view_w = min(width, screen_w)
-        view_h = min(height, screen_h)
-        frame = tk.Frame(window, bg=BG)
-        frame.pack(fill="both", expand=True, padx=10, pady=10)
-        canvas = tk.Canvas(frame, bg=BG, highlightthickness=0,
-                           width=view_w, height=view_h, yscrollincrement=40)
-        canvas.grid(row=0, column=0, sticky="nsew")
-        if view_h < height:
-            ybar = ttk.Scrollbar(frame, orient="vertical", command=canvas.yview)
-            ybar.grid(row=0, column=1, sticky="ns")
-            canvas.config(yscrollcommand=ybar.set)
-        if view_w < width:
-            xbar = ttk.Scrollbar(frame, orient="horizontal", command=canvas.xview)
-            xbar.grid(row=1, column=0, sticky="ew")
-            canvas.config(xscrollcommand=xbar.set)
-        canvas.create_image(0, 0, image=image, anchor="nw")
-        canvas.image = image
-        canvas.config(scrollregion=(0, 0, width, height))
-
-        def scroll_map(event):
-            canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
-            return "break"
-
-        canvas.bind("<MouseWheel>", scroll_map)
-        window.bind("<Escape>", lambda _: window.destroy())
-        window.focus_set()
-
-    def build_mod_panel(self, parent):
-        outer, panel = card(parent)
-        outer.pack(fill="both", expand=True)
-        head = tk.Frame(panel, bg=CARD)
-        head.pack(fill="x", pady=(0, 8))
-        tk.Label(head, text="Mouse camera mod", bg=CARD, fg=TEXT, font=(UI, 11, "bold")).pack(side="left")
-        self.mod_status = tk.Label(panel, justify="left", anchor="w", width=40, height=5,
-                                   bg=CARD, fg=MUTED, font=(UI, 9))
-        self.mod_status.pack(anchor="w", pady=(0, 6))
-        row = tk.Frame(panel, bg=CARD)
-        row.pack(fill="x")
-        self.inject_button = flat_button(row, "Inject", self.inject_clicked, primary=True)
-        self.inject_button.pack(side="left", fill="x", expand=True, padx=(0, 4))
-        flat_button(row, "Rescan", lambda: self.send_command("rescan")
-                    ).pack(side="left", fill="x", expand=True, padx=(4, 0))
-        self.admin_button = flat_button(panel, "Restart as administrator",
-                                        modbridge.restart_as_admin)
-        self.admin_row = row
-
-        section(panel, "Options", top=12)
-        check(panel, "Use the mod for the camera", self.use_mod, self.mod_toggled)
-        check(panel, "Inject when Cemu starts", self.auto_inject, self.auto_inject_changed)
-        self.mod_vars = {}
-        settings = self.engine.bridge.settings
-        for name, label in CHECKS:
-            var = tk.BooleanVar(value=bool(settings[name]))
-            check(panel, label, var)
-            self.watch(name, var)
-        var = tk.BooleanVar(value=bool(settings["fps_magnesis"]))
-        self.first_person_check = check(panel, "First person Magnesis", var,
-                                        self.show_first_person)
-        self.watch("fps_magnesis", var)
-        self.first_person = tk.Frame(panel, bg=CARD)
-        for name, label, low, high, step in FIRST_PERSON:
-            self.slider(self.first_person, name, label, low, high, step)
-        self.show_first_person()
-
-        section(panel, "Sensitivity", top=12)
-        for name, label, low, high, step in SLIDERS:
-            self.slider(panel, name, label, low, high, step)
-
-        self.speed = tk.StringVar(value=SPEEDS[max(0, min(2, int(settings["magnesis_speed_mode"])))])
-        line = tk.Frame(panel, bg=CARD)
-        line.pack(fill="x", pady=(8, 0))
-        tk.Label(line, text="Magnesis speed", bg=CARD, fg=MUTED, font=(UI, 9)).pack(side="left")
-        menu = tk.OptionMenu(line, self.speed, *SPEEDS, command=self.speed_chosen)
-        style_menu(menu, 10)
-        menu.pack(side="right")
-
-        tabs = ttk.Notebook(panel, style="Log.TNotebook")
-        tabs.pack(fill="x", pady=(12, 0))
-        self.log_boxes = {}
-        for name, title in LOG_TABS:
-            box = tk.Text(tabs, height=12, width=40, wrap="word", state="disabled",
-                          bg="#0e1216", fg=MUTED, font=(MONO, 9), relief="flat",
-                          highlightthickness=1, highlightbackground=LINE, padx=10, pady=8)
-            tabs.add(box, text=title)
-            self.log_boxes[name] = box
-
-    def watch(self, name, var):
-        self.mod_vars[name] = var
-        var.trace_add("write", lambda *_: self.mod_changed(name))
-
-    def slider(self, parent, name, label, low, high, step):
-        var = tk.DoubleVar(value=float(self.engine.bridge.settings[name]))
-        places = 2 if step < 0.1 else 1
-        head = tk.Frame(parent, bg=CARD)
-        head.pack(fill="x", pady=(6, 0))
-        tk.Label(head, text=label, bg=CARD, fg=MUTED, font=(UI, 9)).pack(side="left")
-        shown = tk.Label(head, text=f"{var.get():.{places}f}", bg=CARD, fg=TINT,
-                         font=(MONO, 9, "bold"))
-        shown.pack(side="right")
-
-        def moved(raw):
-            snapped = round(low + round((float(raw) - low) / step) * step, 4)
-            shown.config(text=f"{snapped:.{places}f}")
-            if abs(var.get() - snapped) > 1e-9:
-                var.set(snapped)
-
-        scale = ttk.Scale(parent, from_=low, to=high, style="Card.Horizontal.TScale",
-                          command=moved)
-        scale.pack(fill="x", pady=(2, 0))
-        scale.set(var.get())
-        self.watch(name, var)
-
-    def show_first_person(self):
-        if self.mod_vars["fps_magnesis"].get():
-            self.first_person.pack(fill="x", after=self.first_person_check)
-        else:
-            self.first_person.pack_forget()
-        self.root.after_idle(self.layout)
-
-    def speed_chosen(self, choice):
-        self.send_command("speed", SPEEDS.index(choice))
-
-    def mod_changed(self, name):
-        try:
-            value = self.mod_vars[name].get()
-        except tk.TclError:
-            return
-        self.send_command("setting", name, value)
-
-    def mod_toggled(self):
-        self.send_command("use_mod", self.use_mod.get())
-
-    def auto_inject_changed(self):
-        self.send_command("auto_inject", self.auto_inject.get())
-
-    def inject_clicked(self):
-        self.send_command("inject_clicked")
-
-    def change(self, name):
-        self.buttons[name].config(text="Press a key", bg=ACCENT, fg=ON_ACCENT)
-        self.send_command("rebind", name)
-
-    def reset_keys(self):
-        self.send_command("reset_keys")
-
-    def send(self):
-        self.send_command("send", self.bindable[self.choice.get()])
-
-    def toggle(self):
-        self.send_command("toggle")
+        if self.viewer is not None:
+            self.viewer.close()
+        self.viewer = MapViewer(self, title, path)
+        self.viewer.show()
 
     def log(self, text, source="app"):
         """Add a line to the All tab and to the tab for its source."""
-        for box in (self.log_boxes["all"], self.log_boxes[source]):
-            box.config(state="normal")
-            box.insert("end", text + "\n")
-            box.delete("1.0", "end - 201 lines")
-            box.see("end")
-            box.config(state="disabled")
+        self.logs["all"].appendPlainText(text)
+        self.logs[source if source in self.logs else "app"].appendPlainText(text)
+
+    # -- engine messages ---------------------------------------------------
 
     def pump(self):
         """Every 50 ms: show new log lines and redraw if the engine published news."""
         for _ in range(200):
             try:
-                kind, source, text = self.engine.events.get_nowait()
+                _, source, text = self.engine.events.get_nowait()
             except queue.Empty:
                 break
-            self.log(text, source if source in self.log_boxes else "app")
+            self.log(text, source)
         status = self.engine.status
         if status is not self.shown:
             self.refresh(status)
-        self.root.after(50, self.pump)
 
     def refresh(self, status):
         self.shown = status
-        for name, button in self.buttons.items():
-            if status["waiting"] == name:
-                button.config(text="Press a key", bg=ACCENT, fg=ON_ACCENT)
-            else:
-                button.config(text=key_name(status["keys"][name]), bg=FIELD, fg=TEXT)
+        for name, cap in self.keycaps.items():
+            armed = status["waiting"] == name
+            set_flag(cap, "armed", armed)
+            cap.setText("Press a key" if armed else key_name(status["keys"][name]))
         if status["enabled"] and status["gyro"]:
-            self.status.config(text="Gyro mode  \u00b7  F3 to leave", bg=GREEN,
-                               activebackground=GREEN)
+            text = "Gyro mode  \u00b7  F3 to leave"
         elif status["enabled"]:
-            self.status.config(text="Controller ON  \u00b7  F8 to turn off", bg=GREEN,
-                               activebackground=GREEN)
+            text = "Controller ON  \u00b7  F8 to turn off"
         else:
-            self.status.config(text="Controller OFF  \u00b7  F8 to turn on", bg=ACCENT,
-                               activebackground=ACCENT_HI)
-        dots = {"red": RED, "amber": AMBER, "green": GREEN}
-        self.pill_dot.config(fg=dots[status["dot"]])
-        self.pill_text.config(text=status["summary"])
-        self.mod_status.config(text=status["mod_text"])
-        self.inject_button.config(text=status["inject_label"])
-        if status["need_admin"]:
-            self.admin_button.pack(pady=2, after=self.admin_row)
-        else:
-            self.admin_button.pack_forget()
+            text = "Controller OFF  \u00b7  F8 to turn on"
+        self.status.setText(text)
+        set_flag(self.status, "on", status["enabled"])
+        self.pill_dot.setStyleSheet(f"color: {DOTS[status['dot']]};")
+        self.pill_text.setText(status["summary"])
+        self.mod_status.setText(status["mod_text"])
+        self.inject_button.setText(status["inject_label"])
+        self.admin_button.setVisible(status["need_admin"])
         if status["save_failed"]:
-            self.root.title("Could not save keyboard.json")
-        if status["mod_text"] != self.layout_text:
-            self.layout_text = status["mod_text"]
-            self.root.after_idle(self.layout)
+            self.setWindowTitle("Could not save keyboard.json")
 
-    def close(self):
+    def closeEvent(self, event):
+        self.timer.stop()
         self.engine.stop()
-        self.root.destroy()
+        event.accept()
 
 
 if __name__ == "__main__":
-    ctypes.WinDLL("user32").SetProcessDPIAware()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     engine.show_cursor()
     atexit.register(engine.show_cursor)
-    App(tk.Tk())
-    tk.mainloop()
+    application = QApplication(sys.argv)
+    window = App()
+    window.show()
+    sys.exit(application.exec())
