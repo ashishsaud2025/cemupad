@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QTabWidget,
@@ -240,6 +240,7 @@ class App(QMainWindow):
         self.vars = {}
         eng = self.engine
         self.setWindowTitle("Cemu Keyboard Controller")
+        self.setWindowIcon(QIcon(str(asset("cemupad-icon.png"))))
 
         root = QWidget()
         outer = QVBoxLayout(root)
@@ -535,6 +536,7 @@ class App(QMainWindow):
 
 if __name__ == "__main__":
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
+    ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID("CemuPad")  # own taskbar icon
     engine.show_cursor()
     atexit.register(engine.show_cursor)
     application = QApplication(sys.argv)
