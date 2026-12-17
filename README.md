@@ -101,7 +101,16 @@ The **Keyboard & mouse** and **Controller layout** buttons in the app open these
 
 Some shrines (the tilting maze puzzles) need the GamePad's motion sensors. The virtual Xbox 360 pad has none, so the app also acts as a motion server (DSU, UDP port 26760) and turns the mouse into a tilting pad.
 
-One-time setup in Cemu: **Options > Input settings**, open Controller 1, add a second controller with the API **DSUController**, server `127.0.0.1`, port `26760`, controller 1. Cemu takes motion from it. Keep your Xbox 360 controller in the same profile for the buttons.
+One-time setup in Cemu:
+
+1. Start CemuPad first, so Cemu can see its motion server, then start Cemu.
+2. Open **Options > Input settings** and pick **Controller 1**, the Wii U GamePad profile that already has your keyboard controller (the virtual Xbox 360 pad).
+3. Add a second controller to that profile with the API **DSUController** and choose **Controller 1** in its list. The server and port are `127.0.0.1` and `26760`.
+4. Open that controller's settings (the button between **Calibrate** and **Pair**), tick **Use motion**, then save the profile.
+
+Keep both controllers in the one profile: the Xbox 360 pad gives the buttons and the DSU controller gives the motion.
+
+Every time you play, start CemuPad first and Cemu second. Wait for **DSU client connected** in the log (the **DSU gyro** tab) before pressing F3. If you started Cemu first, close it and start it again with CemuPad already running.
 
 Playing:
 
