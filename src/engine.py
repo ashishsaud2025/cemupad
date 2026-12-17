@@ -128,6 +128,7 @@ class Engine:
         self.keys = {name: a[2] for name, a in ACTIONS.items()}
         self.bridge = modbridge.Bridge(modbridge.find_dll(here))
         self.sens, self.use_mod, self.auto_inject = 35, True, False
+        self.cemu_folder = ""
         saved = {}
         try:
             saved = json.loads(self.profile.read_text())
@@ -135,6 +136,7 @@ class Engine:
             self.sens = int(saved["sens"])
             self.use_mod = bool(saved.get("mod", self.use_mod))
             self.auto_inject = bool(saved.get("auto_inject", self.auto_inject))
+            self.cemu_folder = str(saved.get("cemu_folder", "") or "")
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
         self.load_mod_settings(saved)
@@ -277,6 +279,9 @@ class Engine:
             self.bridge.settings["magnesis_speed_mode"] = int(args[0])
             self.bridge.push()
             self.save()
+        elif name == "cemu_folder":
+            self.cemu_folder = str(args[0])
+            self.save()
         self.dirty = True
 
     def load_mod_settings(self, saved):
@@ -295,7 +300,7 @@ class Engine:
         try:
             self.profile.write_text(json.dumps({
                 "keys": self.keys, "sens": self.sens, "mod": self.use_mod,
-                "auto_inject": self.auto_inject,
+                "auto_inject": self.auto_inject, "cemu_folder": self.cemu_folder,
                 "mod_settings": self.bridge.settings}))
             self.save_failed = False
         except OSError:

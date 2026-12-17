@@ -8,10 +8,11 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
-    QMainWindow, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QTabWidget,
-    QVBoxLayout, QWidget)
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
+    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+    QScrollArea, QSlider, QTabWidget, QVBoxLayout, QWidget)
 
+import cemu_profiles
 import engine
 import modbridge
 from engine import ACTIONS, key_name
@@ -109,6 +110,8 @@ QSlider::handle:horizontal:hover {{ background: {ACCENT_HI}; }}
 
 QComboBox {{ background: {FIELD}; border: 1px solid {EDGE}; border-radius: 6px; padding: 5px 10px; }}
 QComboBox:hover {{ border-color: {ACCENT}; }}
+QLineEdit {{ background: {FIELD}; border: 1px solid {EDGE}; border-radius: 6px; padding: 5px 10px; }}
+QLineEdit:focus {{ border-color: {ACCENT}; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox QAbstractItemView {{ background: {FIELD}; border: 1px solid {EDGE};
                                selection-background-color: {ACCENT};
@@ -228,6 +231,69 @@ class MapViewer(QDialog):
         box.setContentsMargins(10, 10, 10, 10)
         box.addWidget(area)
         self.resize(pixmap.width() + 40, pixmap.height() + 40)
+
+
+class ProfileDialog(QDialog):
+    """Ask for the Cemu folder and install CemuPad's controller profiles."""
+
+    def __init__(self, parent, initial=""):
+        super().__init__(parent)
+        self.parent_app = parent
+        self.setWindowTitle("Controller profile")
+        self.setMinimumWidth(560)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(20, 18, 20, 18)
+        box.setSpacing(10)
+        box.addWidget(label("Install Cemu controller profiles", "heading"))
+        box.addWidget(label(
+            "Pick the folder that contains Cemu.exe. CemuPad adds its profiles "
+            "to Cemu's controllerProfiles folder and loads CemuPad as Controller 1.",
+            "muted"))
+        box.addWidget(label("Cemu folder"))
+        row = QHBoxLayout()
+        self.path = QLineEdit(initial)
+        self.path.setPlaceholderText(r"e.g. D:\Games\Cemu\Cemu_2.6")
+        row.addWidget(self.path, 1)
+        row.addWidget(button("Browse", self.browse))
+        box.addLayout(row)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setObjectName("muted")
+        self.status.setMinimumHeight(self.fontMetrics().lineSpacing() * 3)
+        box.addWidget(self.status)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(button("Close", self.close))
+        actions.addWidget(button("Install", self.install, primary=True))
+        box.addLayout(actions)
+
+    def browse(self):
+        start = self.path.text().strip() or str(Path.home())
+        chosen = QFileDialog.getExistingDirectory(self, "Select Cemu folder", start)
+        if chosen:
+            self.path.setText(str(Path(chosen)))
+
+    def install(self):
+        folder = self.path.text().strip()
+        try:
+            running = bool(modbridge.find_process(modbridge.CEMU_EXES))
+            result = cemu_profiles.install(folder, cemu_running=running)
+        except cemu_profiles.ProfileError as error:
+            self.status.setStyleSheet(f"color: {RED};")
+            self.status.setText(str(error))
+            return
+        self.parent_app.send_command("cemu_folder", folder)
+        written = ", ".join(result["written"]) or "the profiles"
+        text = (f"Installed {written} in {result['profiles_dir']}. "
+                f"Loaded {result['loaded']} as Controller 1. Restart Cemu to apply.")
+        if result["backups"]:
+            names = ", ".join(path.name for path in result["backups"])
+            text += f" Backups: {names}."
+        self.status.setStyleSheet(f"color: {GREEN};")
+        self.status.setText(text)
+        self.parent_app.log(f"Controller profiles installed in {result['profiles_dir']}")
+        if result["settings_updated"]:
+            self.parent_app.log("Added the DSU gyro server to Cemu's settings.xml")
 
 
 class App(QMainWindow):
@@ -379,7 +445,16 @@ class App(QMainWindow):
         row.addStretch()
         row.addWidget(button("Reset keys", lambda: self.send_command("reset_keys")))
         box.addLayout(row)
+        box.addSpacing(10)
+        profile = QHBoxLayout()
+        profile.addWidget(label("Install the Cemu controller profiles automatically.", "muted"))
+        profile.addStretch()
+        profile.addWidget(button("Controller profile", self.open_profile_dialog))
+        box.addLayout(profile)
         return frame
+
+    def open_profile_dialog(self):
+        ProfileDialog(self, self.engine.cemu_folder).exec()
 
     def check(self, box, text, value, changed):
         widget = QCheckBox(text)

@@ -11,6 +11,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 | `src/pad_gui.py` | Settings window (Qt): key rebinding, mod options, log tabs |
 | `src/engine.py` | Input loop on its own thread: keys, camera, weapon wheel scrolling, gyro |
 | `src/dsu.py` | Motion server that feeds the simulated gyro to Cemu (DSU protocol) |
+| `src/cemu_profiles.py` | Writes CemuPad's controller profiles into Cemu and loads them |
 | `src/modbridge.py` | Loads the mouse camera mod into Cemu and talks to it |
 | `tools/pad.py` | Older console-only version with fixed keys (optional) |
 | `requirements.txt` | Python packages |
@@ -52,6 +53,16 @@ py src\pad_gui.py
 Keep the window open while you play.
 
 ## Set up Cemu (one time)
+
+The quick way:
+
+1. Start `src\pad_gui.py`. Under **Map inputs in Cemu**, click **Controller profile**.
+2. Pick the folder that contains `Cemu.exe` and press **Install**.
+3. CemuPad writes its profiles into Cemu's `controllerProfiles` folder, loads `CemuPad` as Controller 1 (Xbox 360 pad plus the DSU gyro source) and keeps a backup of the old `controller0.xml`. Start Cemu to use it.
+
+If Cemu is installed in portable mode, the profiles go next to `Cemu.exe`; otherwise they go to `%APPDATA%\Cemu`. You can also point the dialog directly at that data folder.
+
+To set it up by hand instead:
 
 1. Start `src\pad_gui.py`, then open Cemu and go to **Options > Input settings**.
 2. Add a controller profile, set the API to the virtual Xbox 360 controller (XInput or SDL) and pick Controller 1.
@@ -109,7 +120,7 @@ The panel at the bottom of the window shows what the app is doing. The tabs spli
 
 Some shrines (the tilting maze puzzles) need the GamePad's motion sensors. The virtual Xbox 360 pad has none, so the app also acts as a motion server (DSU, UDP port 26760) and turns the mouse into a tilting pad.
 
-One-time setup in Cemu:
+If you used the **Controller profile** button, the DSU controller and motion are already set up; skip to the playing steps below. To set it up by hand, or if you chose **CemuPad No Gyro**, use these one-time Cemu settings:
 
 1. Start CemuPad first, so Cemu can see its motion server, then start Cemu.
 2. Open **Options > Input settings** and pick **Controller 1**, the Wii U GamePad profile that already has your keyboard controller (the virtual Xbox 360 pad).
