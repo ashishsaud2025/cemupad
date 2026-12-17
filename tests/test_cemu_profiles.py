@@ -79,7 +79,14 @@ class InstallTest(unittest.TestCase):
             settings.write_text(
                 '<?xml version="1.0" encoding="UTF-8"?>\n<content>\n'
                 '    <Input>\n    </Input>\n</content>\n', encoding="utf-8")
-            result = cemu_profiles.install(str(cemu))
+            logs = []
+            result = cemu_profiles.install(str(cemu), log=logs.append)
+            self.assertTrue(any("Cemu data folder" in line for line in logs))
+            self.assertTrue(any("Wrote CemuPad.xml" in line for line in logs))
+            self.assertTrue(any("Backed up old controller0.xml" in line for line in logs))
+            self.assertTrue(any("Loading CemuPad as Controller 1" in line for line in logs))
+            self.assertTrue(any("Added the DSU gyro server" in line for line in logs))
+            self.assertTrue(any("Restart Cemu" in line for line in logs))
             data = cemu
             # Picking a folder that already has controllerProfiles treats it as data.
             self.assertEqual(result["data_dir"], data)

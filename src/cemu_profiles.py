@@ -145,16 +145,19 @@ def _write_if_changed(path, text, backup=True):
     return saved, True
 
 
-def _ensure_dsu_setting(data_dir):
+def _ensure_dsu_setting(data_dir, say):
     """Add Cemu's global DSUC entry to settings.xml if it is missing."""
     path = data_dir / "settings.xml"
     if not path.is_file():
+        say("settings.xml not found; skipped the DSU entry")
         return None
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
+        say("Could not read settings.xml; skipped the DSU entry")
         return None
     if re.search(r"<DSUC\b", text):
+        say("DSU gyro server already configured in settings.xml")
         return None
     entry = '<DSUC host="127.0.0.1" port="26760"/>'
     if re.search(r"<Input\s*/>", text):
@@ -169,23 +172,34 @@ def _ensure_dsu_setting(data_dir):
             "</content>",
             f'    <Input>\n        {entry}\n    </Input>\n</content>', 1)
     else:
+        say("Could not find where to add the DSU entry in settings.xml; skipped it")
         return None
     try:
         ET.fromstring(new)
     except ET.ParseError:
+        say("settings.xml is not valid XML; skipped the DSU entry")
         return None
     saved = _backup(path)
     path.write_text(new, encoding="utf-8", newline="")
+    say(f"Added the DSU gyro server (127.0.0.1:26760) to settings.xml")
+    if saved:
+        say(f"Backed up old settings.xml to {saved.name}")
     return saved
 
 
-def install(folder, cemu_running=False):
+def install(folder, cemu_running=False, log=None):
     """Write CemuPad's profiles and make CemuPad the active Controller 1."""
+    say = log or (lambda _text: None)
+    say(f"Installing controller profiles for Cemu folder: {folder}")
     if cemu_running:
         raise ProfileError("Close Cemu first, then install the controller profiles.")
     data_dir = resolve_data_folder(folder)
+    say(f"Cemu data folder: {data_dir}")
     profiles_dir = data_dir / "controllerProfiles"
+    say(f"Profiles folder: {profiles_dir}")
     try:
+        if not profiles_dir.is_dir():
+            say("Creating controllerProfiles folder")
         profiles_dir.mkdir(parents=True, exist_ok=True)
         profiles = {
             f"{GYRO_PROFILE}.xml": profile_xml(GYRO_PROFILE, gyro=True),
@@ -196,17 +210,28 @@ def install(folder, cemu_running=False):
             saved, changed = _write_if_changed(profiles_dir / filename, text)
             if saved:
                 backups.append(saved)
+                say(f"Backed up old {filename} to {saved.name}")
             if changed:
                 written.append(filename)
+                say(f"Wrote {filename}")
+            else:
+                say(f"{filename} is already up to date")
         active = profiles_dir / "controller0.xml"
+        say(f"Loading {GYRO_PROFILE} as Controller 1 in controller0.xml")
         saved, changed = _write_if_changed(active, profiles[f"{GYRO_PROFILE}.xml"])
         if saved:
             backups.append(saved)
+            say(f"Backed up old controller0.xml to {saved.name}")
         if changed and "controller0.xml" not in written:
             written.append("controller0.xml")
-        settings_backup = _ensure_dsu_setting(data_dir)
+        if changed:
+            say(f"Wrote controller0.xml ({GYRO_PROFILE})")
+        else:
+            say("controller0.xml already loads CemuPad")
+        settings_backup = _ensure_dsu_setting(data_dir, say)
         if settings_backup:
             backups.append(settings_backup)
+        say("Restart Cemu to apply the controller profiles")
         return {
             "data_dir": data_dir,
             "profiles_dir": profiles_dir,

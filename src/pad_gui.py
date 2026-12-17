@@ -275,10 +275,12 @@ class ProfileDialog(QDialog):
 
     def install(self):
         folder = self.path.text().strip()
+        log = lambda text: self.parent_app.log(text, "app")
         try:
             running = bool(modbridge.find_process(modbridge.CEMU_EXES))
-            result = cemu_profiles.install(folder, cemu_running=running)
+            result = cemu_profiles.install(folder, cemu_running=running, log=log)
         except cemu_profiles.ProfileError as error:
+            log(f"Controller profile install failed: {error}")
             self.status.setStyleSheet(f"color: {RED};")
             self.status.setText(str(error))
             return
@@ -291,9 +293,6 @@ class ProfileDialog(QDialog):
             text += f" Backups: {names}."
         self.status.setStyleSheet(f"color: {GREEN};")
         self.status.setText(text)
-        self.parent_app.log(f"Controller profiles installed in {result['profiles_dir']}")
-        if result["settings_updated"]:
-            self.parent_app.log("Added the DSU gyro server to Cemu's settings.xml")
 
 
 class App(QMainWindow):
