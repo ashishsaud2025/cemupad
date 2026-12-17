@@ -60,7 +60,9 @@ The quick way:
 2. Pick the folder that contains `Cemu.exe` and press **Install**.
 3. CemuPad writes its profiles into Cemu's `controllerProfiles` folder, loads `CemuPad` as Controller 1 (Xbox 360 pad plus the DSU gyro source) and keeps a backup of the old `controller0.xml`. Start Cemu to use it.
 
-If Cemu is installed in portable mode, the profiles go next to `Cemu.exe`; otherwise they go to `%APPDATA%\Cemu`. You can also point the dialog directly at that data folder.
+Cemu keeps its user data, including `controllerProfiles`, in `%APPDATA%\Cemu` (usually `C:\Users\<you>\AppData\Roaming\Cemu`), not next to `Cemu.exe`. So when you pick the folder that contains `Cemu.exe`, CemuPad finds that data folder automatically. If Cemu is in portable mode (the chosen folder has a `portable` marker, or already contains `controllerProfiles` or `settings.xml`), the profiles go into the chosen folder instead. You can also point the dialog directly at `%APPDATA%\Cemu`.
+
+`CemuPad` is loaded as Controller 1 and includes the DSU gyro controller. `CemuPad No Gyro` is saved as a second profile with only the Xbox 360 pad; to use it, select it in Cemu's input settings and click **Load**. Restart Cemu after installing.
 
 To set it up by hand instead:
 
