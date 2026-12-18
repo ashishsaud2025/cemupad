@@ -89,5 +89,8 @@ struct SharedMemoryLayout {
     bool m_reqResetPreserveMenu;      // reset2: like reset but spares MenuState
     bool m_reqShutdown;
     bool m_reqToggleMousecam;
+
+    // Camera distance offset in game units (0 = CemuPad's default radius).
+    float m_cfgCameraZoom;
 };
 

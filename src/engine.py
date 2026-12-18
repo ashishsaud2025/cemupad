@@ -28,6 +28,9 @@ MIN_TILT = 0.20
 MAP_ZOOM_PULSE = 0.12   # seconds the stick is held per wheel notch
 MAP_ZOOM_GAP = 0.05     # pause between notches
 MAP_ZOOM_INVERT = False  # set True if scrolling up zooms out in your game
+# Camera distance: with no weapon drawn, the wheel moves the mouse camera in/out.
+CAMERA_ZOOM_STEP = 0.5  # distance units per wheel notch
+WEAPON_ACTIONS = frozenset(("zr", "zl", "zl2", "arrows", "d3"))
 # Gyro mode (F3): the mouse tips a virtual pad, sent to Cemu as DSU motion.
 GYRO_DEG_PER_COUNT = 0.12   # degrees of tilt per mouse count; raise for a faster tilt
 GYRO_INVERT_PITCH = False   # mouse forward tips the pad's top away
@@ -531,6 +534,24 @@ class Engine:
             step = -1 if dy > 0 else 1
             self.notches = max(-20, min(20, self.notches + step))
 
+    def zoom_camera(self):
+        """Move the mouse camera closer or farther with the wheel."""
+        if not self.notches:
+            return
+        step = self.notches * CAMERA_ZOOM_STEP
+        self.notches = 0
+        before = float(self.bridge.settings.get("camera_zoom", 0.0))
+        after = max(modbridge.CAMERA_ZOOM_MIN,
+                    min(modbridge.CAMERA_ZOOM_MAX, round(before + step, 3)))
+        if after == before:
+            return
+        self.bridge.settings["camera_zoom"] = after
+        self.bridge.push()
+        self.save()
+        distance = modbridge.CAMERA_BASE_RADIUS + after
+        direction = "closer" if step < 0 else "farther"
+        self.log(f"Camera zoom: {direction} (distance {distance:.1f})", "mod")
+
     def wheel(self, held):
         now = time.monotonic()
         # D-pad left is shields, or arrows while the bow is out
@@ -678,7 +699,12 @@ class Engine:
             self.pad.right_joystick_float(0.0, self.map_zoom())
             self.pad.update()
             return
-        flick = self.wheel(held)
+        if mod and held.isdisjoint(WEAPON_ACTIONS):
+            self.menu = None
+            self.zoom_camera()
+            flick = None
+        else:
+            flick = self.wheel(held)
         if flick is None and mod:
             self.pad.right_joystick_float(0.0, 0.0)
         elif flick is None:

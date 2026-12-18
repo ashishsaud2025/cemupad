@@ -9,6 +9,9 @@ SHM_NAME = "Local\\BotwMousecamSharedMemory"
 DLL_NAME = "botw-mousecam-rewrite.dll"
 CEMU_EXES = ("cemu.exe", "cemu_release.exe")
 ACCESS_DENIED = 5
+CAMERA_BASE_RADIUS = 5.5
+CAMERA_ZOOM_MIN = -3.0
+CAMERA_ZOOM_MAX = 6.5
 
 c = ctypes
 
@@ -69,6 +72,7 @@ class Layout(c.Structure):
         ("req_reset_keep_menu", c.c_bool),
         ("req_shutdown", c.c_bool),
         ("req_toggle", c.c_bool),
+        ("camera_zoom", c.c_float),
     ]
 
 
@@ -88,6 +92,7 @@ SETTINGS = {
     "fps_forward": ("fps_magne_offset_forward", 0.0),
     "fps_side": ("fps_magne_offset_side", 0.0),
     "experimental": ("cemu_experimental", False),
+    "camera_zoom": ("camera_zoom", 0.0),
 }
 DEFAULTS = {name: default for name, default in SETTINGS.values()}
 
@@ -327,6 +332,8 @@ class Bridge:
                 value = max(1.0, min(10.0, float(value)))
             elif field in ("magnesis_sens", "magnesis_sens_y"):
                 value = max(0.01, min(2.0, float(value)))
+            elif field == "camera_zoom":
+                value = max(CAMERA_ZOOM_MIN, min(CAMERA_ZOOM_MAX, float(value)))
             elif field == "independent_sens":
                 value = int(bool(value))
             setattr(mem, field, value)

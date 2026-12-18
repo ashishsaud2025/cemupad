@@ -4390,6 +4390,12 @@ namespace Mod {
                     current_orbit_pitch = (std::max)(-MAX_PITCH_RAD, (std::min)(MAX_PITCH_RAD, current_orbit_pitch));
 
                     float current_radius = 5.5f;
+                    if (g_pSharedMemory) {
+                        float zoom = g_pSharedMemory->m_cfgCameraZoom;
+                        if (zoom < -3.0f) zoom = -3.0f;
+                        if (zoom > 6.5f) zoom = 6.5f;
+                        current_radius += zoom;
+                    }
                     bool full_orbit = (g_pSharedMemory && g_pSharedMemory->m_cfgFullOrbitCamera);
                     if (!full_orbit && current_orbit_pitch > 0.18f) {
                         current_radius += (current_orbit_pitch - 0.18f) * 5.5f;

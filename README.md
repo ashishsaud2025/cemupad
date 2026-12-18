@@ -9,7 +9,7 @@ Play Breath of the Wild on Cemu with a keyboard and mouse. The app creates a vir
 | File | Purpose |
 |---|---|
 | `src/pad_gui.py` | Settings window (Qt): key rebinding, mod options, log tabs |
-| `src/engine.py` | Input loop on its own thread: keys, camera, weapon wheel scrolling, gyro |
+| `src/engine.py` | Input loop on its own thread: keys, camera, weapon wheel and zoom, gyro |
 | `src/dsu.py` | Motion server that feeds the simulated gyro to Cemu (DSU protocol) |
 | `src/cemu_profiles.py` | Writes CemuPad's controller profiles into Cemu and loads them |
 | `src/modbridge.py` | Loads the mouse camera mod into Cemu and talks to it |
@@ -101,9 +101,11 @@ To set it up by hand instead:
 | Scope (right stick click) | V |
 | D-pad up / down / left / right | 1 / 2 / 3 / 4 |
 
+When no weapon is drawn (right click, middle click, Q, Ctrl and 3 are all released), the scroll wheel zooms the mouse camera: up moves closer to Link, down moves farther away. It needs the mouse camera mod.
+
 While the map is open (M), the scroll wheel zooms it: up zooms in, down zooms out.
 
-Scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first to scroll shields instead.
+With a weapon drawn, the scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first to scroll shields instead.
 
 While aiming (right click held), the wheel changes bows. Hold Ctrl as well to change arrows.
 
