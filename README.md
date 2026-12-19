@@ -101,11 +101,11 @@ To set it up by hand instead:
 | Scope (right stick click) | V |
 | D-pad up / down / left / right | 1 / 2 / 3 / 4 |
 
-When no weapon is drawn (right click, middle click, Q, Ctrl and 3 are all released), the scroll wheel zooms the mouse camera: up moves closer to Link, down moves farther away. It needs the mouse camera mod.
+Hold **Left Alt** and scroll the wheel to zoom the mouse camera: up moves closer to Link, down moves farther away. It needs the mouse camera mod.
 
 While the map is open (M), the scroll wheel zooms it: up zooms in, down zooms out.
 
-With a weapon drawn, the scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first to scroll shields instead.
+Scroll wheel opens the weapon menu and moves through items. Hold Q (or 3) first to scroll shields instead.
 
 While aiming (right click held), the wheel changes bows. Hold Ctrl as well to change arrows.
 

@@ -22,15 +22,15 @@ import dsu
 import modbridge
 
 F8, F3, ESC = 0x77, 0x72, 0x1B
+LEFT_ALT = 0xA4
 TICK = 0.015
 MIN_TILT = 0.20
 # Map zoom: the wheel drives the right stick up/down while the map is open.
 MAP_ZOOM_PULSE = 0.12   # seconds the stick is held per wheel notch
 MAP_ZOOM_GAP = 0.05     # pause between notches
 MAP_ZOOM_INVERT = False  # set True if scrolling up zooms out in your game
-# Camera distance: with no weapon drawn, the wheel moves the mouse camera in/out.
+# Camera distance: Left Alt + wheel moves the mouse camera in/out.
 CAMERA_ZOOM_STEP = 0.5  # distance units per wheel notch
-WEAPON_ACTIONS = frozenset(("zr", "zl", "zl2", "arrows", "d3"))
 # Gyro mode (F3): the mouse tips a virtual pad, sent to Cemu as DSU motion.
 GYRO_DEG_PER_COUNT = 0.12   # degrees of tilt per mouse count; raise for a faster tilt
 GYRO_INVERT_PITCH = False   # mouse forward tips the pad's top away
@@ -158,7 +158,7 @@ class Engine:
         self.enabled = self.capturing = self.was_f8 = self.armed = self.sending = False
         self.waiting = None
         self.send_target, self.send_at, self.send_done_at = None, 0.0, 0.0
-        self.notches, self.menu = 0, None
+        self.notches, self.zoom_notches, self.menu = 0, 0, None
         self.map_open, self.prev_held = False, set()
         self.gyro = self.was_f3 = False
         self.tilt = dsu.Tilt()
@@ -440,7 +440,7 @@ class Engine:
     def release(self):
         self.pad.reset()
         self.pad.update()
-        self.notches, self.menu = 0, None
+        self.notches, self.zoom_notches, self.menu = 0, 0, None
         self.map_open, self.prev_held, self.zoom_dir = False, set(), 0
         self.set_gyro(False)
         self.vx = self.vy = 0.0
@@ -530,16 +530,20 @@ class Engine:
         return x, y
 
     def on_scroll(self, x, y, dx, dy):
-        if self.capturing and dy:
-            step = -1 if dy > 0 else 1
+        if not (self.capturing and dy):
+            return
+        step = -1 if dy > 0 else 1
+        if down(LEFT_ALT):
+            self.zoom_notches = max(-20, min(20, self.zoom_notches + step))
+        else:
             self.notches = max(-20, min(20, self.notches + step))
 
     def zoom_camera(self):
-        """Move the mouse camera closer or farther with the wheel."""
-        if not self.notches:
+        """Move the mouse camera closer or farther with Left Alt + wheel."""
+        if not self.zoom_notches:
             return
-        step = self.notches * CAMERA_ZOOM_STEP
-        self.notches = 0
+        step = self.zoom_notches * CAMERA_ZOOM_STEP
+        self.zoom_notches = 0
         before = float(self.bridge.settings.get("camera_zoom", 0.0))
         after = max(modbridge.CAMERA_ZOOM_MIN,
                     min(modbridge.CAMERA_ZOOM_MAX, round(before + step, 3)))
@@ -687,19 +691,20 @@ class Engine:
         self.track_map(held)
         if self.gyro:
             # the mouse tips the virtual pad instead of turning the camera
-            self.menu, self.notches, self.vx, self.vy = None, 0, 0.0, 0.0
+            self.menu, self.notches, self.zoom_notches = None, 0, 0
+            self.vx = self.vy = 0.0
             self.pad.right_joystick_float(0.0, 0.0)
             self.pad.update()
             self.drive_gyro(dx, dy)
             return
         if self.map_open:
             # wheel zooms the map; the mouse must not nudge the stick here
-            self.menu = None
+            self.menu, self.zoom_notches = None, 0
             self.vx = self.vy = 0.0
             self.pad.right_joystick_float(0.0, self.map_zoom())
             self.pad.update()
             return
-        if mod and held.isdisjoint(WEAPON_ACTIONS):
+        if self.zoom_notches:
             self.menu = None
             self.zoom_camera()
             flick = None
